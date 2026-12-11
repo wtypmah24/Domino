@@ -15,7 +15,7 @@
     <artifactId>domino-online</artifactId>
     <version>1.0.0</version>
     <name>domino-online</name>
-    <description>Online Russian Kozel domino for private rooms</description>
+    <description>Online Kozel domino for private rooms</description>
 
     <properties>
         <java.version>21</java.version>

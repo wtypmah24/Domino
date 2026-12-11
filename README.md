@@ -1,6 +1,6 @@
-# Domino Online — Classic Russian "Kozel"
+# Domino Online — Classic "Kozel"
 
-A multiplayer browser-based domino game implementing classic Russian **Kozel** for **2, 3, or 4 human players** using private room codes and real-time WebSockets.
+A multiplayer browser-based domino game implementing classic **Kozel** for **2, 3, or 4 human players** using private room codes and real-time WebSockets.
 
 ## Features
 
