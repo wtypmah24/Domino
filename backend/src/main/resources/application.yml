@@ -1,0 +1,28 @@
+server:
+  port: ${PORT:8080}
+  forward-headers-strategy: framework
+
+spring:
+  application:
+    name: domino-online
+  jackson:
+    default-property-inclusion: non_null
+
+domino:
+  allowed-origins: "*"
+  away-grace-seconds: 300
+  room-ttl-minutes: 180
+  max-rooms: 1000
+  rate-limit:
+    max-messages: 30
+    window-millis: 5000
+  rules:
+    hand-size-2: 7
+    hand-size-3: 7
+    hand-size-4: 5
+    scoring-mode: LOSER_RECORDS_OWN_PIPS
+    tie-policy: NO_PENALTY
+    opening: HIGHEST_DOUBLE
+    must-play-opening-tile: true
+    goat-threshold: 101
+    end-match-at-goat: true
