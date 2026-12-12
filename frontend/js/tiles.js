@@ -79,14 +79,20 @@ export function getBoardTileMetrics(containerWidth) {
 }
 
 /**
- * Computes a serpentine (horizontal + vertical bending) 2D layout for the domino chain
+ * Computes a serpentine (horizontal + 180-degree vertical bending) 2D layout for the domino chain
  * that never overflows containerWidth horizontally.
+ * options.horizontalDir: 1 (start L->R) or -1 (start R->L)
+ * options.verticalDir: 1 (turn downward) or -1 (turn upward)
+ * options.offsetX: optional horizontal shift within available slack
  */
-export function computeBoardLayout(chain, containerWidth) {
+export function computeBoardLayout(chain, containerWidth, options = {}) {
     const safeWidth = Math.max(240, Math.floor(containerWidth || 640));
     const { L, S, gap, rowGap } = getBoardTileMetrics(safeWidth);
     const dropLong = Math.max(34, Math.round(L * 0.72));
     const dropShort = S;
+    const horizontalDir = options.horizontalDir === -1 ? -1 : 1;
+    const verticalDir = options.verticalDir === -1 ? -1 : 1;
+    const offsetX = Number.isFinite(options.offsetX) ? options.offsetX : 0;
 
     if (!chain || chain.length === 0) {
         return {
@@ -97,6 +103,8 @@ export function computeBoardLayout(chain, containerWidth) {
             height: 0,
             L,
             S,
+            horizontalDir,
+            verticalDir,
         };
     }
 
@@ -105,10 +113,11 @@ export function computeBoardLayout(chain, containerWidth) {
     const minRowX = edgePad + dropReserve;
     const maxRowX = Math.max(minRowX + L + gap, safeWidth - edgePad - dropReserve);
 
-    let dir = 1; // 1 = left-to-right, -1 = right-to-left
+    let dir = horizontalDir; // 1 = left-to-right, -1 = right-to-left
     let rowCenterY = Math.ceil(L / 2);
     let rowMaxBottom = rowCenterY + Math.ceil(S / 2);
-    let cursorX = minRowX;
+    let rowMinTop = rowCenterY - Math.ceil(S / 2);
+    let cursorX = dir === 1 ? minRowX : maxRowX;
     let countInRow = 0;
     let lastWasBend = false;
 
@@ -124,12 +133,14 @@ export function computeBoardLayout(chain, containerWidth) {
             : (cursorX - tileW >= minRowX);
 
         if (countInRow > 0 && !fitsInRow && !lastWasBend) {
-            // Bend vertically downward to connect to the next row in opposite direction
+            // 180-degree serpentine bend (downward when verticalDir=1, upward when verticalDir=-1)
             const prev = placed[placed.length - 1];
             const bendX = dir === 1 ? (prev.x + prev.w - S) : prev.x;
-            const bendY = prev.y + prev.h + gap;
             const bendW = S;
             const bendH = L;
+            const bendY = verticalDir === 1
+                ? (prev.y + prev.h + gap)
+                : (prev.y - gap - bendH);
 
             placed.push({
                 tile,
@@ -138,16 +149,26 @@ export function computeBoardLayout(chain, containerWidth) {
                 w: bendW,
                 h: bendH,
                 orientation: 'v',
-                reversed: false,
+                reversed: verticalDir === -1,
             });
 
             const nextDir = -dir;
-            const nextRowCenterY = Math.max(
-                bendY + bendH - Math.ceil(S / 2),
-                rowMaxBottom + rowGap + Math.ceil(L / 2)
-            );
-            rowCenterY = nextRowCenterY;
-            rowMaxBottom = Math.max(bendY + bendH, rowCenterY + Math.ceil(S / 2));
+            if (verticalDir === 1) {
+                rowCenterY = Math.max(
+                    bendY + bendH - Math.ceil(S / 2),
+                    rowMaxBottom + rowGap + Math.ceil(L / 2)
+                );
+                rowMaxBottom = Math.max(bendY + bendH, rowCenterY + Math.ceil(S / 2));
+                rowMinTop = Math.min(bendY, rowCenterY - Math.ceil(S / 2));
+            } else {
+                rowCenterY = Math.min(
+                    bendY + Math.ceil(S / 2),
+                    rowMinTop - rowGap - Math.ceil(L / 2)
+                );
+                rowMinTop = Math.min(bendY, rowCenterY - Math.ceil(S / 2));
+                rowMaxBottom = Math.max(bendY + bendH, rowCenterY + Math.ceil(S / 2));
+            }
+
             dir = nextDir;
             cursorX = dir === 1 ? (bendX + bendW + gap) : (bendX - gap);
             countInRow = 0;
@@ -169,22 +190,23 @@ export function computeBoardLayout(chain, containerWidth) {
         });
 
         rowMaxBottom = Math.max(rowMaxBottom, y + tileH);
+        rowMinTop = Math.min(rowMinTop, y);
         cursorX = dir === 1 ? (x + tileW + gap) : (x - gap);
         countInRow += 1;
         lastWasBend = false;
     }
 
-    // Left open end drop zone (always to the left of chain[0])
+    // Left open end drop zone (at chain[0])
     const first = placed[0];
     const firstCenterY = first.y + Math.floor(first.h / 2);
     const leftDrop = {
-        x: first.x - gap - dropLong,
+        x: horizontalDir === 1 ? (first.x - gap - dropLong) : (first.x + first.w + gap),
         y: firstCenterY - Math.floor(dropShort / 2),
         w: dropLong,
         h: dropShort,
     };
 
-    // Right open end drop zone (at the tip of chain[chain.length - 1])
+    // Right open end drop zone (at chain[chain.length - 1])
     const last = placed[placed.length - 1];
     const rightCenterY = lastWasBend ? rowCenterY : (last.y + Math.floor(last.h / 2));
     const rightDropX = dir === 1 ? cursorX : (cursorX - dropLong);
@@ -195,7 +217,7 @@ export function computeBoardLayout(chain, containerWidth) {
         h: dropShort,
     };
 
-    // Center the laid-out chain horizontally while clamping both drop zones inside [edgePad, safeWidth - edgePad]
+    // Center the laid-out chain horizontally (plus user offsetX) while keeping tiles & drop zones inside [edgePad, safeWidth - edgePad]
     let minTileX = Infinity;
     let maxTileX = -Infinity;
     let minY = Infinity;
@@ -214,7 +236,7 @@ export function computeBoardLayout(chain, containerWidth) {
     const minAllX = Math.min(minTileX, leftDrop.x, rightDrop.x);
     const maxAllX = Math.max(maxTileX, leftDrop.x + leftDrop.w, rightDrop.x + rightDrop.w);
 
-    let shiftX = Math.round((safeWidth - (maxTileX - minTileX)) / 2) - minTileX;
+    let shiftX = Math.round((safeWidth - (maxTileX - minTileX)) / 2) - minTileX + Math.round(offsetX);
     shiftX = Math.max(shiftX, edgePad - minAllX);
     shiftX = Math.min(shiftX, safeWidth - edgePad - maxAllX);
 
@@ -237,5 +259,7 @@ export function computeBoardLayout(chain, containerWidth) {
         height: (maxY - minY) + 12,
         L,
         S,
+        horizontalDir,
+        verticalDir,
     };
 }

@@ -786,6 +786,16 @@ input[type="text"]:focus {
     scrollbar-width: thin;
 }
 
+.chain-viewport.has-chain {
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+}
+
+.chain-viewport.is-panning {
+    cursor: grabbing;
+}
+
 .chain-canvas {
     position: relative;
     width: 100%;
@@ -799,6 +809,10 @@ input[type="text"]:focus {
     align-items: center;
     justify-content: center;
     transition: left 180ms ease, top 180ms ease;
+}
+
+.chain-viewport.is-panning .chain-tile-slot {
+    transition: left 90ms ease-out, top 160ms ease;
 }
 
 .board-drop-zone {

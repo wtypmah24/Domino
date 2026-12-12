@@ -18,6 +18,7 @@ import { DominoSocket } from './ws.js';
 const SESSION_KEY = 'kozel_active_session';
 const NICKNAME_KEY = 'kozel_nickname';
 const DRAG_THRESHOLD_PX = 8;
+const BOARD_TURN_THRESHOLD_PX = 28;
 
 const els = {
     wsPill: document.getElementById('ws-status-pill'),
@@ -99,6 +100,11 @@ const appState = {
     lastChainLeftId: null,
     lastChainRightId: null,
     autoReconnecting: false,
+    boardSnake: {
+        horizontalDir: 1,
+        verticalDir: 1,
+        offsetX: 0,
+    },
 };
 
 // Render caches to avoid unnecessary DOM rebuilding
@@ -116,6 +122,7 @@ const renderCache = {
 };
 
 let activeDrag = null;
+let boardDrag = null;
 let suppressClickUntil = 0;
 
 function loadSavedSession() {
@@ -265,6 +272,8 @@ const socket = new DominoSocket({
 });
 
 function resetTableCaches() {
+    cancelBoardDrag();
+    appState.boardSnake.offsetX = 0;
     renderCache.opponentsKey = null;
     renderCache.handKey = null;
     renderCache.handButtonsById.clear();
@@ -537,7 +546,10 @@ function ensureBoardDropButtons() {
 function renderBoardChain(game, forceRelayout = false) {
     const chain = game.chain || [];
     const boardWidth = getBoardViewportWidth();
-    const chainKey = chain.map((t) => `${t.tileId}:${t.leftValue}:${t.rightValue}`).join('|');
+    const { horizontalDir, verticalDir, offsetX } = appState.boardSnake;
+    const chainKey = `${chain.map((t) => `${t.tileId}:${t.leftValue}:${t.rightValue}`).join('|')}@${horizontalDir}:${verticalDir}:${Math.round(offsetX)}`;
+
+    els.chainScroll.classList.toggle('has-chain', chain.length > 0);
 
     if (!forceRelayout && renderCache.lastChainKey === chainKey && Math.abs(renderCache.lastBoardWidth - boardWidth) < 2) {
         return;
@@ -548,7 +560,7 @@ function renderBoardChain(game, forceRelayout = false) {
     const grewLeft = chain.length > appState.lastChainLength && firstId !== appState.lastChainLeftId;
     const grewRight = chain.length > appState.lastChainLength && lastId !== appState.lastChainRightId;
 
-    const layout = computeBoardLayout(chain, boardWidth);
+    const layout = computeBoardLayout(chain, boardWidth, { horizontalDir, verticalDir, offsetX });
     renderCache.lastChainKey = chainKey;
     renderCache.lastBoardWidth = boardWidth;
     renderCache.lastLayout = layout;
@@ -1012,6 +1024,90 @@ function cancelActiveDrag() {
     finishActiveDrag(false);
 }
 
+function onBoardPointerDown(e) {
+    if (e.pointerType === 'mouse' && e.button !== 0) {
+        return;
+    }
+    if (activeDrag) {
+        return;
+    }
+    const target = e.target;
+    if (target && target.closest && target.closest('.board-drop-zone, #drop-center-btn')) {
+        return;
+    }
+    if (!appState.game || (appState.game.chain || []).length === 0) {
+        return;
+    }
+    if (boardDrag) {
+        cancelBoardDrag();
+    }
+
+    boardDrag = {
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        startOffsetX: appState.boardSnake.offsetX,
+        lastFlipX: e.clientX,
+        lastFlipY: e.clientY,
+        active: false,
+    };
+
+    window.addEventListener('pointermove', onBoardPointerMove);
+    window.addEventListener('pointerup', onBoardPointerEnd);
+    window.addEventListener('pointercancel', onBoardPointerEnd);
+}
+
+function onBoardPointerMove(e) {
+    if (!boardDrag || e.pointerId !== boardDrag.pointerId) {
+        return;
+    }
+    const dx = e.clientX - boardDrag.startX;
+    const dy = e.clientY - boardDrag.startY;
+    if (!boardDrag.active) {
+        if (Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) {
+            return;
+        }
+        boardDrag.active = true;
+        els.chainScroll.classList.add('is-panning');
+    }
+
+    appState.boardSnake.offsetX = boardDrag.startOffsetX + dx;
+
+    const stepDx = e.clientX - boardDrag.lastFlipX;
+    const stepDy = e.clientY - boardDrag.lastFlipY;
+    if (Math.abs(stepDx) >= BOARD_TURN_THRESHOLD_PX && Math.abs(stepDx) >= Math.abs(stepDy) * 0.75) {
+        appState.boardSnake.horizontalDir = stepDx < 0 ? -1 : 1;
+        boardDrag.lastFlipX = e.clientX;
+    }
+    if (Math.abs(stepDy) >= BOARD_TURN_THRESHOLD_PX && Math.abs(stepDy) >= Math.abs(stepDx) * 0.75) {
+        appState.boardSnake.verticalDir = stepDy < 0 ? -1 : 1;
+        boardDrag.lastFlipY = e.clientY;
+    }
+
+    if (appState.game) {
+        renderBoardChain(appState.game, false);
+        updateDropZones(appState.game);
+    }
+}
+
+function onBoardPointerEnd(e) {
+    if (!boardDrag || e.pointerId !== boardDrag.pointerId) {
+        return;
+    }
+    cancelBoardDrag();
+}
+
+function cancelBoardDrag() {
+    if (!boardDrag) {
+        return;
+    }
+    window.removeEventListener('pointermove', onBoardPointerMove);
+    window.removeEventListener('pointerup', onBoardPointerEnd);
+    window.removeEventListener('pointercancel', onBoardPointerEnd);
+    boardDrag = null;
+    els.chainScroll.classList.remove('is-panning');
+}
+
 function onHandTileClick(tileId, tileMoves) {
     if (appState.selectedTileId === tileId) {
         if (tileMoves.size === 1) {
@@ -1257,6 +1353,7 @@ els.leaveTableBtn.addEventListener('click', () => sendOrWarn({ type: 'LEAVE_ROOM
 els.dropCenterBtn.addEventListener('click', () => playSelected(null));
 els.drawBtn.addEventListener('click', () => sendOrWarn({ type: 'DRAW_TILE' }));
 els.passBtn.addEventListener('click', () => sendOrWarn({ type: 'PASS_TURN' }));
+els.chainScroll.addEventListener('pointerdown', onBoardPointerDown);
 
 function toggleRules(open) {
     els.rulesModal.classList.toggle('hidden', !open);
