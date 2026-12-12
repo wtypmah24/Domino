@@ -18,6 +18,44 @@ const PIP_LAYOUT_H = {
     6: [0, 1, 2, 6, 7, 8],
 };
 
+const CANON_S = 44;
+const CANON_L = 88;
+const CANON_GAP = 5;
+const CANON_HALF_SPAN = 310;
+const AUTO_V_LEG_TILES = 2;
+const ALL_DIRS = ['L', 'U', 'D', 'R'];
+
+const DIR_FROM_WIRE = {
+    UP: 'U',
+    U: 'U',
+    DOWN: 'D',
+    D: 'D',
+    LEFT: 'L',
+    L: 'L',
+    RIGHT: 'R',
+    R: 'R',
+    ANCHOR: 'ANCHOR',
+};
+
+const DIR_TO_WIRE = {
+    U: 'UP',
+    D: 'DOWN',
+    L: 'LEFT',
+    R: 'RIGHT',
+    ANCHOR: 'ANCHOR',
+};
+
+export function toShortDir(dir) {
+    if (!dir) return null;
+    return DIR_FROM_WIRE[String(dir).toUpperCase()] || null;
+}
+
+export function toWireDir(dir) {
+    if (!dir) return null;
+    const upper = String(dir).toUpperCase();
+    return DIR_TO_WIRE[upper] || (['UP', 'DOWN', 'LEFT', 'RIGHT', 'ANCHOR'].includes(upper) ? upper : null);
+}
+
 function createHalf(value, orientation) {
     const half = document.createElement('div');
     half.className = 'domino-half';
@@ -67,15 +105,12 @@ export function renderMiniTile(tile) {
 
 export function getBoardTileMetrics(containerWidth) {
     if (containerWidth >= 760) {
-        return { L: 62, S: 32, gap: 4, vLegTiles: 2 };
+        return { L: 88, S: 44, gap: 5 };
     }
     if (containerWidth >= 480) {
-        return { L: 52, S: 28, gap: 3, vLegTiles: 2 };
+        return { L: 76, S: 38, gap: 4 };
     }
-    if (containerWidth >= 320) {
-        return { L: 42, S: 22, gap: 3, vLegTiles: 2 };
-    }
-    return { L: 36, S: 20, gap: 2, vLegTiles: 2 };
+    return { L: 68, S: 34, gap: 4 };
 }
 
 function tileVisualConfig(isDouble, dir, isLeftArm) {
@@ -104,50 +139,60 @@ function tileVisualConfig(isDouble, dir, isLeftArm) {
     };
 }
 
-function stepGeometry(prev, dir, w, h, S, gap) {
-    if (dir === 'R') {
-        let cy;
-        if (prev.dir === 'D') {
-            cy = prev.y + prev.h - Math.floor(S / 2);
-        } else if (prev.dir === 'U') {
-            cy = prev.y + Math.floor(S / 2);
-        } else {
-            cy = prev.y + Math.floor(prev.h / 2);
+function oppositeDir(dir) {
+    if (dir === 'R') return 'L';
+    if (dir === 'L') return 'R';
+    if (dir === 'U') return 'D';
+    if (dir === 'D') return 'U';
+    return null;
+}
+
+function stepGeometry(prev, dir, w, h, isLeftArm) {
+    const S = CANON_S;
+    const gap = CANON_GAP;
+
+    if (prev.dir === 'ANCHOR') {
+        if (dir === 'R') {
+            return {
+                x: prev.x + prev.w + gap,
+                y: prev.y + Math.floor(prev.h / 2) - Math.floor(h / 2),
+            };
         }
-        return {
-            x: prev.x + prev.w + gap,
-            y: cy - Math.floor(h / 2),
-        };
-    }
-    if (dir === 'L') {
-        let cy;
-        if (prev.dir === 'D') {
-            cy = prev.y + prev.h - Math.floor(S / 2);
-        } else if (prev.dir === 'U') {
-            cy = prev.y + Math.floor(S / 2);
-        } else {
-            cy = prev.y + Math.floor(prev.h / 2);
+        if (dir === 'L') {
+            return {
+                x: prev.x - gap - w,
+                y: prev.y + Math.floor(prev.h / 2) - Math.floor(h / 2),
+            };
         }
-        return {
-            x: prev.x - gap - w,
-            y: cy - Math.floor(h / 2),
-        };
-    }
-    if (dir === 'D') {
         let cx;
-        if (prev.dir === 'R') {
-            cx = prev.x + prev.w - Math.floor(S / 2);
-        } else if (prev.dir === 'L') {
+        if (prev.isDouble) {
+            cx = prev.x + Math.floor(prev.w / 2);
+        } else if (isLeftArm) {
             cx = prev.x + Math.floor(S / 2);
         } else {
-            cx = prev.x + Math.floor(prev.w / 2);
+            cx = prev.x + prev.w - Math.floor(S / 2);
         }
         return {
             x: cx - Math.floor(w / 2),
-            y: prev.y + prev.h + gap,
+            y: dir === 'D' ? prev.y + prev.h + gap : prev.y - gap - h,
         };
     }
-    // dir === 'U'
+
+    if (dir === 'R' || dir === 'L') {
+        let cy;
+        if (prev.dir === 'D') {
+            cy = prev.y + prev.h - Math.floor(S / 2);
+        } else if (prev.dir === 'U') {
+            cy = prev.y + Math.floor(S / 2);
+        } else {
+            cy = prev.y + Math.floor(prev.h / 2);
+        }
+        return {
+            x: dir === 'R' ? prev.x + prev.w + gap : prev.x - gap - w,
+            y: cy - Math.floor(h / 2),
+        };
+    }
+
     let cx;
     if (prev.dir === 'R') {
         cx = prev.x + prev.w - Math.floor(S / 2);
@@ -158,82 +203,183 @@ function stepGeometry(prev, dir, w, h, S, gap) {
     }
     return {
         x: cx - Math.floor(w / 2),
-        y: prev.y - gap - h,
+        y: dir === 'D' ? prev.y + prev.h + gap : prev.y - gap - h,
     };
 }
 
-function advanceArmStep(state, tileW, tileH, isDouble, bounds, metrics) {
-    const { L, S, gap, vLegTiles } = metrics;
-    let { prev, dir, prevHorizDir, vRemaining, verticalTurnDir, countInHoriz } = state;
+function rectsOverlap(a, b, pad = 2) {
+    return (
+        a.x < b.x + b.w + pad
+        && a.x + a.w + pad > b.x
+        && a.y < b.y + b.h + pad
+        && a.y + a.h + pad > b.y
+    );
+}
 
-    if (dir === 'R' || dir === 'L') {
-        const candidate = stepGeometry(prev, dir, tileW, tileH, S, gap);
-        const fits = dir === 'R'
-            ? (candidate.x + tileW <= bounds.maxX)
-            : (candidate.x >= bounds.minX);
-
-        if (!fits && (countInHoriz > 0 || prev.dir === 'ANCHOR')) {
-            prevHorizDir = dir;
-            dir = verticalTurnDir;
-            vRemaining = vLegTiles;
-            countInHoriz = 0;
+function wouldCollide(prev, dir, w, h, isLeftArm, placedBoxes) {
+    const pos = stepGeometry(prev, dir, w, h, isLeftArm);
+    const candidate = { x: pos.x, y: pos.y, w, h };
+    for (const box of placedBoxes) {
+        if (box === prev) continue;
+        if (rectsOverlap(candidate, box, 2)) {
+            return true;
         }
     }
+    return false;
+}
 
-    const pos = stepGeometry(prev, dir, tileW, tileH, S, gap);
-    const placed = {
-        x: pos.x,
-        y: pos.y,
-        w: tileW,
-        h: tileH,
-        dir,
-        isDouble,
-    };
-
-    let nextDir = dir;
-    if (dir === 'D' || dir === 'U') {
-        vRemaining -= 1;
-        if (vRemaining <= 0) {
-            nextDir = prevHorizDir === 'R' ? 'L' : 'R';
-            countInHoriz = 0;
-        }
-    } else {
-        countInHoriz += 1;
+function forbiddenDirection(prevDir, isLeftArm) {
+    if (!prevDir || prevDir === 'ANCHOR') {
+        return isLeftArm ? 'R' : 'L';
     }
+    return oppositeDir(prevDir);
+}
 
+function armTurnStats(armTiles, isLeftArm) {
+    const defaultHoriz = isLeftArm ? 'L' : 'R';
+    if (armTiles.length === 0) {
+        return {
+            lastDir: 'ANCHOR',
+            runCount: 0,
+            prevHorizDir: defaultHoriz,
+        };
+    }
+    const lastDir = armTiles[armTiles.length - 1].dir;
+    let runCount = 0;
+    for (let i = armTiles.length - 1; i >= 0; i--) {
+        if (armTiles[i].dir === lastDir) {
+            runCount += 1;
+        } else {
+            break;
+        }
+    }
+    let prevHorizDir = defaultHoriz;
+    for (let i = armTiles.length - 1; i >= 0; i--) {
+        const d = armTiles[i].dir;
+        if (d === 'L' || d === 'R') {
+            prevHorizDir = d;
+            break;
+        }
+    }
+    return { lastDir, runCount, prevHorizDir };
+}
+
+function dimsFor(isDouble, dir, isLeftArm) {
+    const cfg = tileVisualConfig(isDouble, dir, isLeftArm);
     return {
-        placed,
-        nextState: {
-            prev: placed,
-            dir: nextDir,
-            prevHorizDir,
-            vRemaining,
-            verticalTurnDir,
-            countInHoriz,
-        },
+        cfg,
+        w: cfg.orientation === 'v' ? CANON_S : CANON_L,
+        h: cfg.orientation === 'v' ? CANON_L : CANON_S,
     };
+}
+
+function computeNextEndDecision(prev, armTiles, requestedDir, autoVertical, isLeftArm, placedBoxes, isDoubleForCheck = false) {
+    const forbidden = forbiddenDirection(prev.dir, isLeftArm);
+    const stats = armTurnStats(armTiles, isLeftArm);
+    const defaultDir = isLeftArm ? 'L' : 'R';
+    const preferredVert = isLeftArm ? 'U' : 'D';
+
+    let dir = requestedDir && requestedDir !== forbidden ? requestedDir : (stats.lastDir === 'ANCHOR' ? defaultDir : stats.lastDir);
+    if (dir === forbidden) {
+        dir = defaultDir;
+    }
+
+    let nextAutoVertical = Boolean(autoVertical);
+
+    // 1. Auto-complete a 2-tile vertical serpentine leg back into horizontal opposite direction
+    if ((dir === 'U' || dir === 'D') && nextAutoVertical && stats.lastDir === dir && stats.runCount >= AUTO_V_LEG_TILES) {
+        const turnHoriz = stats.prevHorizDir === 'R' ? 'L' : 'R';
+        const d1 = dimsFor(isDoubleForCheck, turnHoriz, isLeftArm);
+        if (turnHoriz !== forbidden && !wouldCollide(prev, turnHoriz, d1.w, d1.h, isLeftArm, placedBoxes)) {
+            dir = turnHoriz;
+            nextAutoVertical = false;
+        }
+    }
+
+    // 2. Auto-turn vertically when a horizontal leg crosses the canonical serpentine boundary
+    if ((dir === 'R' || dir === 'L') && (stats.runCount > 0 || prev.dir === 'ANCHOR')) {
+        const d = dimsFor(isDoubleForCheck, dir, isLeftArm);
+        const pos = stepGeometry(prev, dir, d.w, d.h, isLeftArm);
+        const fitsBounds = dir === 'R'
+            ? (pos.x + d.w <= CANON_HALF_SPAN)
+            : (pos.x >= -CANON_HALF_SPAN);
+
+        if (!fitsBounds) {
+            const altVert = preferredVert === 'D' ? 'U' : 'D';
+            for (const candidateVert of [preferredVert, altVert]) {
+                if (candidateVert === forbidden) continue;
+                const dv = dimsFor(isDoubleForCheck, candidateVert, isLeftArm);
+                if (!wouldCollide(prev, candidateVert, dv.w, dv.h, isLeftArm, placedBoxes)) {
+                    dir = candidateVert;
+                    nextAutoVertical = true;
+                    break;
+                }
+            }
+        }
+    }
+
+    // 3. Collision safety: if chosen direction overlaps an existing tile, pick a non-colliding valid direction
+    const chosenDims = dimsFor(isDoubleForCheck, dir, isLeftArm);
+    if (wouldCollide(prev, dir, chosenDims.w, chosenDims.h, isLeftArm, placedBoxes)) {
+        const fallbacks = [
+            stats.lastDir !== 'ANCHOR' ? stats.lastDir : defaultDir,
+            preferredVert,
+            preferredVert === 'D' ? 'U' : 'D',
+            'L',
+            'R',
+        ];
+        for (const fb of fallbacks) {
+            if (!fb || fb === forbidden) continue;
+            const df = dimsFor(isDoubleForCheck, fb, isLeftArm);
+            if (!wouldCollide(prev, fb, df.w, df.h, isLeftArm, placedBoxes)) {
+                dir = fb;
+                nextAutoVertical = false;
+                break;
+            }
+        }
+    }
+
+    return { dir, autoVertical: nextAutoVertical };
+}
+
+function computeAllowedDirs(prev, isLeftArm, placedBoxes, isDoubleForCheck = false) {
+    const forbidden = forbiddenDirection(prev.dir, isLeftArm);
+    const allowed = {};
+    for (const d of ALL_DIRS) {
+        if (d === forbidden) {
+            allowed[d] = false;
+            continue;
+        }
+        const dims = dimsFor(isDoubleForCheck, d, isLeftArm);
+        allowed[d] = !wouldCollide(prev, d, dims.w, dims.h, isLeftArm, placedBoxes);
+    }
+    return allowed;
 }
 
 /**
- * Bidirectional serpentine domino layout anchored on the opening tile.
- * - Both open ends grow outward independently without rotating or reversing existing tiles.
- * - When an arm reaches a horizontal boundary, it makes a 90-degree turn vertically,
- *   grows vertically, and turns 90 degrees horizontally in the opposite direction.
- * - Right arm turns downward ('D'); left arm turns upward ('U'), keeping arms disjoint.
+ * Computes a viewport-independent serpentine domino layout in canonical coordinates
+ * and scales it to the target tile size metrics.
+ *
+ * Every already-placed tile keeps its locked placement direction so direction changes
+ * only affect subsequent tiles and never rotate, reverse, or rearrange the existing chain.
  */
 export function computeBoardLayout(chain, containerWidth, options = {}) {
     const safeWidth = Math.max(240, Math.floor(containerWidth || 640));
     const metrics = getBoardTileMetrics(safeWidth);
     const { L, S, gap } = metrics;
-    const dropLong = Math.max(32, Math.round(L * 0.72));
-    const dropShort = S;
-    const offsetX = Number.isFinite(options.offsetX) ? options.offsetX : 0;
+    const scale = S / CANON_S;
 
     if (!chain || chain.length === 0) {
         return {
             tiles: [],
             leftDrop: null,
             rightDrop: null,
+            leftNextDir: 'LEFT',
+            rightNextDir: 'RIGHT',
+            leftAutoVertical: false,
+            rightAutoVertical: false,
+            leftAllowedDirs: { LEFT: true, UP: true, DOWN: true, RIGHT: false },
+            rightAllowedDirs: { LEFT: false, UP: true, DOWN: true, RIGHT: true },
             width: safeWidth,
             height: 0,
             L,
@@ -242,29 +388,24 @@ export function computeBoardLayout(chain, containerWidth, options = {}) {
         };
     }
 
-    let anchorIdx = -1;
-    if (options.anchorTileId !== null && options.anchorTileId !== undefined) {
+    let anchorIdx = chain.findIndex((t) => toShortDir(t.direction) === 'ANCHOR');
+    if (anchorIdx === -1 && options.anchorTileId !== null && options.anchorTileId !== undefined) {
         anchorIdx = chain.findIndex((t) => t.tileId === options.anchorTileId);
     }
     if (anchorIdx === -1) {
         anchorIdx = Math.floor((chain.length - 1) / 2);
     }
 
-    const edgePad = 8;
-    const doubleOverhang = Math.ceil((L - S) / 2);
-    const dropReserve = dropLong + gap + doubleOverhang;
-    const halfSpan = Math.max(L + gap, Math.floor(safeWidth / 2) - edgePad - dropReserve);
-    const bounds = { minX: -halfSpan, maxX: halfSpan };
-
     const anchorTile = chain[anchorIdx];
-    const anchorW = anchorTile.doublet ? S : L;
-    const anchorH = anchorTile.doublet ? L : S;
+    const anchorW = anchorTile.doublet ? CANON_S : CANON_L;
+    const anchorH = anchorTile.doublet ? CANON_L : CANON_S;
     const anchorPlaced = {
         tile: anchorTile,
         x: -Math.floor(anchorW / 2),
         y: -Math.floor(anchorH / 2),
         w: anchorW,
         h: anchorH,
+        isDouble: Boolean(anchorTile.doublet),
         orientation: anchorTile.doublet ? 'v' : 'h',
         reversed: false,
         dir: 'ANCHOR',
@@ -272,157 +413,201 @@ export function computeBoardLayout(chain, containerWidth, options = {}) {
 
     const placedByIndex = new Array(chain.length);
     placedByIndex[anchorIdx] = anchorPlaced;
+    const placedBoxes = [anchorPlaced];
 
-    // RIGHT ARM: anchorIdx + 1 .. chain.length - 1 (R -> D -> L -> D -> R ...)
-    let rightState = {
-        prev: anchorPlaced,
-        dir: 'R',
-        prevHorizDir: 'R',
-        vRemaining: 0,
-        verticalTurnDir: 'D',
-        countInHoriz: 0,
-    };
-
+    // Place RIGHT arm tiles (anchorIdx + 1 .. chain.length - 1) using their locked direction
+    const rightArmTiles = [];
+    let rightPrev = anchorPlaced;
+    let fallbackRightAuto = false;
     for (let i = anchorIdx + 1; i < chain.length; i++) {
         const tile = chain[i];
-        // Check if turn is triggered before deciding visual orientation
-        const prelimCfg = tileVisualConfig(tile.doublet, rightState.dir, false);
-        const prelimW = prelimCfg.orientation === 'v' ? S : L;
-        const prelimH = prelimCfg.orientation === 'v' ? L : S;
-
-        let stepDir = rightState.dir;
-        if (stepDir === 'R' || stepDir === 'L') {
-            const candidate = stepGeometry(rightState.prev, stepDir, prelimW, prelimH, S, gap);
-            const fits = stepDir === 'R'
-                ? (candidate.x + prelimW <= bounds.maxX)
-                : (candidate.x >= bounds.minX);
-            if (!fits && (rightState.countInHoriz > 0 || rightState.prev.dir === 'ANCHOR')) {
-                stepDir = rightState.verticalTurnDir;
-            }
+        let dir = toShortDir(tile.direction);
+        if (!dir || dir === 'ANCHOR') {
+            const dec = computeNextEndDecision(
+                rightPrev,
+                rightArmTiles,
+                rightPrev.dir === 'ANCHOR' ? 'R' : rightPrev.dir,
+                fallbackRightAuto,
+                false,
+                placedBoxes,
+                Boolean(tile.doublet)
+            );
+            dir = dec.dir;
+            fallbackRightAuto = dec.autoVertical;
         }
-
-        const cfg = tileVisualConfig(tile.doublet, stepDir, false);
-        const w = cfg.orientation === 'v' ? S : L;
-        const h = cfg.orientation === 'v' ? L : S;
-        const res = advanceArmStep(rightState, w, h, tile.doublet, bounds, metrics);
-        rightState = res.nextState;
-
-        placedByIndex[i] = {
+        const { cfg, w, h } = dimsFor(Boolean(tile.doublet), dir, false);
+        const pos = stepGeometry(rightPrev, dir, w, h, false);
+        const placed = {
             tile,
-            x: res.placed.x,
-            y: res.placed.y,
-            w: res.placed.w,
-            h: res.placed.h,
+            x: pos.x,
+            y: pos.y,
+            w,
+            h,
+            isDouble: Boolean(tile.doublet),
             orientation: cfg.orientation,
             reversed: cfg.reversed,
-            dir: res.placed.dir,
+            dir,
         };
+        placedByIndex[i] = placed;
+        placedBoxes.push(placed);
+        rightArmTiles.push(placed);
+        rightPrev = placed;
     }
 
-    // LEFT ARM: anchorIdx - 1 .. 0 (L -> U -> R -> U -> L ...)
-    let leftState = {
-        prev: anchorPlaced,
-        dir: 'L',
-        prevHorizDir: 'L',
-        vRemaining: 0,
-        verticalTurnDir: 'U',
-        countInHoriz: 0,
-    };
-
+    // Place LEFT arm tiles (anchorIdx - 1 .. 0) using their locked direction
+    const leftArmTiles = [];
+    let leftPrev = anchorPlaced;
+    let fallbackLeftAuto = false;
     for (let i = anchorIdx - 1; i >= 0; i--) {
         const tile = chain[i];
-        const prelimCfg = tileVisualConfig(tile.doublet, leftState.dir, true);
-        const prelimW = prelimCfg.orientation === 'v' ? S : L;
-        const prelimH = prelimCfg.orientation === 'v' ? L : S;
-
-        let stepDir = leftState.dir;
-        if (stepDir === 'R' || stepDir === 'L') {
-            const candidate = stepGeometry(leftState.prev, stepDir, prelimW, prelimH, S, gap);
-            const fits = stepDir === 'R'
-                ? (candidate.x + prelimW <= bounds.maxX)
-                : (candidate.x >= bounds.minX);
-            if (!fits && (leftState.countInHoriz > 0 || leftState.prev.dir === 'ANCHOR')) {
-                stepDir = leftState.verticalTurnDir;
-            }
+        let dir = toShortDir(tile.direction);
+        if (!dir || dir === 'ANCHOR') {
+            const dec = computeNextEndDecision(
+                leftPrev,
+                leftArmTiles,
+                leftPrev.dir === 'ANCHOR' ? 'L' : leftPrev.dir,
+                fallbackLeftAuto,
+                true,
+                placedBoxes,
+                Boolean(tile.doublet)
+            );
+            dir = dec.dir;
+            fallbackLeftAuto = dec.autoVertical;
         }
-
-        const cfg = tileVisualConfig(tile.doublet, stepDir, true);
-        const w = cfg.orientation === 'v' ? S : L;
-        const h = cfg.orientation === 'v' ? L : S;
-        const res = advanceArmStep(leftState, w, h, tile.doublet, bounds, metrics);
-        leftState = res.nextState;
-
-        placedByIndex[i] = {
+        const { cfg, w, h } = dimsFor(Boolean(tile.doublet), dir, true);
+        const pos = stepGeometry(leftPrev, dir, w, h, true);
+        const placed = {
             tile,
-            x: res.placed.x,
-            y: res.placed.y,
-            w: res.placed.w,
-            h: res.placed.h,
+            x: pos.x,
+            y: pos.y,
+            w,
+            h,
+            isDouble: Boolean(tile.doublet),
             orientation: cfg.orientation,
             reversed: cfg.reversed,
-            dir: res.placed.dir,
+            dir,
         };
+        placedByIndex[i] = placed;
+        placedBoxes.push(placed);
+        leftArmTiles.push(placed);
+        leftPrev = placed;
     }
 
-    // Drop zones placed at the exact next-tile growth position for each open end
-    const computeArmDrop = (armState) => {
-        let dropDir = armState.dir;
-        if (dropDir === 'R' || dropDir === 'L') {
-            const fullCheck = stepGeometry(armState.prev, dropDir, L, S, S, gap);
-            const fitsFull = dropDir === 'R'
-                ? (fullCheck.x + L <= bounds.maxX)
-                : (fullCheck.x >= bounds.minX);
-            if (!fitsFull && (armState.countInHoriz > 0 || armState.prev.dir === 'ANCHOR')) {
-                dropDir = armState.verticalTurnDir;
-            }
-        }
-        const isVert = dropDir === 'U' || dropDir === 'D';
+    const reqLeftDir = toShortDir(options.leftDirection) || (leftPrev.dir === 'ANCHOR' ? 'L' : leftPrev.dir);
+    const reqRightDir = toShortDir(options.rightDirection) || (rightPrev.dir === 'ANCHOR' ? 'R' : rightPrev.dir);
+
+    const leftDecision = computeNextEndDecision(
+        leftPrev,
+        leftArmTiles,
+        reqLeftDir,
+        options.leftAutoVertical ?? fallbackLeftAuto,
+        true,
+        placedBoxes,
+        Boolean(options.selectedIsDouble)
+    );
+    const rightDecision = computeNextEndDecision(
+        rightPrev,
+        rightArmTiles,
+        reqRightDir,
+        options.rightAutoVertical ?? fallbackRightAuto,
+        false,
+        placedBoxes,
+        Boolean(options.selectedIsDouble)
+    );
+
+    const dropLong = Math.round(CANON_L * 0.74);
+    const dropShort = CANON_S;
+
+    const buildDrop = (prev, dir, isLeftArm) => {
+        const isVert = dir === 'U' || dir === 'D';
         const dw = isVert ? dropShort : dropLong;
         const dh = isVert ? dropLong : dropShort;
-        const pos = stepGeometry(armState.prev, dropDir, dw, dh, S, gap);
-        return { x: pos.x, y: pos.y, w: dw, h: dh, dir: dropDir };
+        const pos = stepGeometry(prev, dir, dw, dh, isLeftArm);
+        return { x: pos.x, y: pos.y, w: dw, h: dh, dir };
     };
 
-    const leftDrop = computeArmDrop(leftState);
-    const rightDrop = computeArmDrop(rightState);
+    const leftDrop = buildDrop(leftPrev, leftDecision.dir, true);
+    const rightDrop = buildDrop(rightPrev, rightDecision.dir, false);
 
-    // Shift to screen coordinates: keep anchor centered by default, allow clamped horizontal offset,
-    // and ensure zero horizontal overflow across all tiles + drop zones.
-    let minAllX = Math.min(leftDrop.x, rightDrop.x);
-    let maxAllX = Math.max(leftDrop.x + leftDrop.w, rightDrop.x + rightDrop.w);
-    let minY = Math.min(leftDrop.y, rightDrop.y);
-    let maxY = Math.max(leftDrop.y + leftDrop.h, rightDrop.y + rightDrop.h);
+    const leftAllowedShort = computeAllowedDirs(leftPrev, true, placedBoxes, Boolean(options.selectedIsDouble));
+    const rightAllowedShort = computeAllowedDirs(rightPrev, false, placedBoxes, Boolean(options.selectedIsDouble));
 
-    for (const p of placedByIndex) {
-        if (p.x < minAllX) minAllX = p.x;
-        if (p.x + p.w > maxAllX) maxAllX = p.x + p.w;
+    // Scale canonical coordinates to viewport tile metrics
+    const scaledTiles = placedByIndex.map((p) => ({
+        ...p,
+        x: Math.round(p.x * scale),
+        y: Math.round(p.y * scale),
+        w: Math.round(p.w * scale),
+        h: Math.round(p.h * scale),
+    }));
+
+    const scaleDrop = (d) => ({
+        x: Math.round(d.x * scale),
+        y: Math.round(d.y * scale),
+        w: Math.round(d.w * scale),
+        h: Math.round(d.h * scale),
+        dir: d.dir,
+    });
+
+    const scaledLeftDrop = scaleDrop(leftDrop);
+    const scaledRightDrop = scaleDrop(rightDrop);
+
+    let minX = Math.min(scaledLeftDrop.x, scaledRightDrop.x);
+    let maxX = Math.max(scaledLeftDrop.x + scaledLeftDrop.w, scaledRightDrop.x + scaledRightDrop.w);
+    let minY = Math.min(scaledLeftDrop.y, scaledRightDrop.y);
+    let maxY = Math.max(scaledLeftDrop.y + scaledLeftDrop.h, scaledRightDrop.y + scaledRightDrop.h);
+
+    for (const p of scaledTiles) {
+        if (p.x < minX) minX = p.x;
+        if (p.x + p.w > maxX) maxX = p.x + p.w;
         if (p.y < minY) minY = p.y;
         if (p.y + p.h > maxY) maxY = p.y + p.h;
     }
 
-    let shiftX = Math.floor(safeWidth / 2) + Math.round(offsetX);
-    shiftX = Math.max(shiftX, edgePad - minAllX);
-    shiftX = Math.min(shiftX, safeWidth - edgePad - maxAllX);
+    const padX = 18;
+    const padY = 16;
+    const contentW = (maxX - minX) + padX * 2;
+    const contentH = (maxY - minY) + padY * 2;
+    const canvasW = Math.max(safeWidth, contentW);
 
-    const shiftY = 8 - minY;
+    // Center the chain horizontally inside canvasW when smaller than viewport,
+    // and shift cleanly when wider so scrolling works in both directions.
+    const shiftX = Math.round((canvasW - (maxX - minX)) / 2) - minX;
+    const shiftY = padY - minY;
 
-    for (const p of placedByIndex) {
+    for (const p of scaledTiles) {
         p.x += shiftX;
         p.y += shiftY;
     }
-    leftDrop.x += shiftX;
-    leftDrop.y += shiftY;
-    rightDrop.x += shiftX;
-    rightDrop.y += shiftY;
+    scaledLeftDrop.x += shiftX;
+    scaledLeftDrop.y += shiftY;
+    scaledRightDrop.x += shiftX;
+    scaledRightDrop.y += shiftY;
+
+    const mapAllowed = (obj) => ({
+        LEFT: Boolean(obj.L),
+        UP: Boolean(obj.U),
+        DOWN: Boolean(obj.D),
+        RIGHT: Boolean(obj.R),
+    });
 
     return {
-        tiles: placedByIndex,
-        leftDrop,
-        rightDrop,
-        width: safeWidth,
-        height: (maxY - minY) + 16,
+        tiles: scaledTiles,
+        leftDrop: scaledLeftDrop,
+        rightDrop: scaledRightDrop,
+        leftNextDir: toWireDir(leftDecision.dir),
+        rightNextDir: toWireDir(rightDecision.dir),
+        leftAutoVertical: leftDecision.autoVertical,
+        rightAutoVertical: rightDecision.autoVertical,
+        leftAllowedDirs: mapAllowed(leftAllowedShort),
+        rightAllowedDirs: mapAllowed(rightAllowedShort),
+        width: canvasW,
+        height: contentH,
+        shiftX,
+        shiftY,
         L,
         S,
+        gap,
         anchorTileId: anchorTile.tileId,
     };
 }

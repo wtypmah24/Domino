@@ -58,8 +58,13 @@ const els = {
     turnStatusText: document.getElementById('turn-status-text'),
 
     feltTable: document.getElementById('felt-table'),
+    boardCenterBtn: document.getElementById('board-center-btn'),
     leftEndText: document.getElementById('left-end-text'),
     rightEndText: document.getElementById('right-end-text'),
+    chainDirectionBar: document.getElementById('chain-direction-bar'),
+    dirLeftPip: document.getElementById('dir-left-pip'),
+    dirRightPip: document.getElementById('dir-right-pip'),
+    dirButtons: Array.from(document.querySelectorAll('.dir-btn')),
     chainScroll: document.getElementById('chain-scroll'),
     chainTrack: document.getElementById('chain-track'),
     dropCenterBtn: document.getElementById('drop-center-btn'),
@@ -99,8 +104,17 @@ const appState = {
     lastChainLeftId: null,
     lastChainRightId: null,
     autoReconnecting: false,
-    anchorTileId: null,
-    boardPanX: 0,
+};
+
+const DIR_ARROWS = {
+    LEFT: '←',
+    UP: '↑',
+    DOWN: '↓',
+    RIGHT: '→',
+    L: '←',
+    U: '↑',
+    D: '↓',
+    R: '→',
 };
 
 // Render caches to avoid unnecessary DOM rebuilding
@@ -112,8 +126,12 @@ const renderCache = {
     lastBoardWidth: 0,
     lastChainKey: null,
     lastLayout: null,
+    lastShiftX: 0,
+    lastShiftY: 0,
     leftDropEl: null,
     rightDropEl: null,
+    leftMarkerEl: null,
+    rightMarkerEl: null,
     movesByTile: new Map(),
 };
 
@@ -269,8 +287,9 @@ const socket = new DominoSocket({
 
 function resetTableCaches() {
     cancelBoardDrag();
-    appState.anchorTileId = null;
-    appState.boardPanX = 0;
+    appState.lastChainLength = 0;
+    appState.lastChainLeftId = null;
+    appState.lastChainRightId = null;
     renderCache.opponentsKey = null;
     renderCache.handKey = null;
     renderCache.handButtonsById.clear();
@@ -278,6 +297,8 @@ function resetTableCaches() {
     renderCache.lastBoardWidth = 0;
     renderCache.lastChainKey = null;
     renderCache.lastLayout = null;
+    renderCache.lastShiftX = 0;
+    renderCache.lastShiftY = 0;
     renderCache.movesByTile.clear();
     if (renderCache.leftDropEl) {
         renderCache.leftDropEl.remove();
@@ -286,6 +307,14 @@ function resetTableCaches() {
     if (renderCache.rightDropEl) {
         renderCache.rightDropEl.remove();
         renderCache.rightDropEl = null;
+    }
+    if (renderCache.leftMarkerEl) {
+        renderCache.leftMarkerEl.remove();
+        renderCache.leftMarkerEl = null;
+    }
+    if (renderCache.rightMarkerEl) {
+        renderCache.rightMarkerEl.remove();
+        renderCache.rightMarkerEl = null;
     }
     els.chainTrack.innerHTML = '';
     els.opponentsRow.innerHTML = '';
@@ -514,6 +543,20 @@ function getBoardViewportWidth() {
 }
 
 function ensureBoardDropButtons() {
+    if (!renderCache.leftMarkerEl) {
+        const lm = document.createElement('div');
+        lm.id = 'left-dir-marker';
+        lm.className = 'chain-dir-marker hidden';
+        lm.setAttribute('aria-hidden', 'true');
+        renderCache.leftMarkerEl = lm;
+    }
+    if (!renderCache.rightMarkerEl) {
+        const rm = document.createElement('div');
+        rm.id = 'right-dir-marker';
+        rm.className = 'chain-dir-marker hidden';
+        rm.setAttribute('aria-hidden', 'true');
+        renderCache.rightMarkerEl = rm;
+    }
     if (!renderCache.leftDropEl) {
         const leftBtn = document.createElement('button');
         leftBtn.type = 'button';
@@ -532,50 +575,105 @@ function ensureBoardDropButtons() {
         rightBtn.addEventListener('click', () => playSelected('RIGHT'));
         renderCache.rightDropEl = rightBtn;
     }
-    if (renderCache.leftDropEl.parentElement !== els.chainTrack) {
-        els.chainTrack.appendChild(renderCache.leftDropEl);
+    for (const el of [renderCache.leftMarkerEl, renderCache.rightMarkerEl, renderCache.leftDropEl, renderCache.rightDropEl]) {
+        if (el.parentElement !== els.chainTrack) {
+            els.chainTrack.appendChild(el);
+        }
     }
-    if (renderCache.rightDropEl.parentElement !== els.chainTrack) {
-        els.chainTrack.appendChild(renderCache.rightDropEl);
+}
+
+function centerBoardView() {
+    const sc = els.chainScroll;
+    if (sc.scrollWidth > sc.clientWidth) {
+        sc.scrollLeft = Math.round((sc.scrollWidth - sc.clientWidth) / 2);
     }
+    if (sc.scrollHeight > sc.clientHeight) {
+        sc.scrollTop = Math.round((sc.scrollHeight - sc.clientHeight) / 2);
+    }
+}
+
+function scrollRectIntoBoardView(rect) {
+    if (!rect) return;
+    const sc = els.chainScroll;
+    const pad = 28;
+    if (sc.scrollWidth > sc.clientWidth) {
+        const viewLeft = sc.scrollLeft;
+        const viewRight = viewLeft + sc.clientWidth;
+        if (rect.x - pad < viewLeft) {
+            sc.scrollLeft = Math.max(0, rect.x - pad);
+        } else if (rect.x + rect.w + pad > viewRight) {
+            sc.scrollLeft = Math.min(sc.scrollWidth - sc.clientWidth, rect.x + rect.w + pad - sc.clientWidth);
+        }
+    }
+    if (sc.scrollHeight > sc.clientHeight) {
+        const viewTop = sc.scrollTop;
+        const viewBottom = viewTop + sc.clientHeight;
+        if (rect.y - pad < viewTop) {
+            sc.scrollTop = Math.max(0, rect.y - pad);
+        } else if (rect.y + rect.h + pad > viewBottom) {
+            sc.scrollTop = Math.min(sc.scrollHeight - sc.clientHeight, rect.y + rect.h + pad - sc.clientHeight);
+        }
+    }
+}
+
+function updateBoardCenterButton(chainLength) {
+    const sc = els.chainScroll;
+    const canPan = chainLength > 0 && (sc.scrollWidth > sc.clientWidth + 4 || sc.scrollHeight > sc.clientHeight + 4);
+    els.boardCenterBtn.classList.toggle('hidden', !canPan);
+}
+
+function isActiveTileDouble(game) {
+    const activeId = getActiveBoardTileId();
+    if (activeId === null) return false;
+    const tile = (game.yourHand || []).find((t) => t.id === activeId);
+    return Boolean(tile && tile.a === tile.b);
 }
 
 function renderBoardChain(game, forceRelayout = false) {
     const chain = game.chain || [];
     const boardWidth = getBoardViewportWidth();
+    const selectedIsDouble = isActiveTileDouble(game);
 
-    if (chain.length === 0) {
-        appState.anchorTileId = null;
-        appState.boardPanX = 0;
-    } else if (chain.length === 1) {
-        appState.anchorTileId = chain[0].tileId;
-    } else if (appState.anchorTileId === null || !chain.some((t) => t.tileId === appState.anchorTileId)) {
-        appState.anchorTileId = chain[Math.floor((chain.length - 1) / 2)].tileId;
-    }
-
-    const chainKey = `${chain.map((t) => `${t.tileId}:${t.leftValue}:${t.rightValue}`).join('|')}@${appState.anchorTileId}:${Math.round(appState.boardPanX)}`;
+    const chainKey = [
+        chain.map((t) => `${t.tileId}:${t.leftValue}:${t.rightValue}:${t.direction || ''}`).join('|'),
+        game.leftDirection || '',
+        game.rightDirection || '',
+        game.leftAutoVertical ? '1' : '0',
+        game.rightAutoVertical ? '1' : '0',
+        selectedIsDouble ? 'D' : 'N',
+    ].join('@');
 
     els.chainScroll.classList.toggle('has-chain', chain.length > 0);
 
     if (!forceRelayout && renderCache.lastChainKey === chainKey && Math.abs(renderCache.lastBoardWidth - boardWidth) < 2) {
+        updateBoardCenterButton(chain.length);
         return;
     }
 
+    const hadLayout = Boolean(renderCache.lastLayout && appState.lastChainLength > 0);
+    const prevShiftX = renderCache.lastShiftX;
+    const prevShiftY = renderCache.lastShiftY;
     const firstId = chain.length > 0 ? chain[0].tileId : null;
     const lastId = chain.length > 0 ? chain[chain.length - 1].tileId : null;
     const grewLeft = chain.length > appState.lastChainLength && firstId !== appState.lastChainLeftId;
     const grewRight = chain.length > appState.lastChainLength && lastId !== appState.lastChainRightId;
 
     const layout = computeBoardLayout(chain, boardWidth, {
-        anchorTileId: appState.anchorTileId,
-        offsetX: appState.boardPanX,
+        leftDirection: game.leftDirection,
+        rightDirection: game.rightDirection,
+        leftAutoVertical: game.leftAutoVertical,
+        rightAutoVertical: game.rightAutoVertical,
+        selectedIsDouble,
     });
     renderCache.lastChainKey = chainKey;
     renderCache.lastBoardWidth = boardWidth;
     renderCache.lastLayout = layout;
+    renderCache.lastShiftX = layout.shiftX ?? 0;
+    renderCache.lastShiftY = layout.shiftY ?? 0;
 
     els.chainTrack.style.setProperty('--board-long', `${layout.L}px`);
     els.chainTrack.style.setProperty('--board-short', `${layout.S}px`);
+    els.chainTrack.style.width = `${layout.width}px`;
     els.chainTrack.style.height = `${layout.height}px`;
     els.chainTrack.classList.toggle('hidden', chain.length === 0);
 
@@ -622,17 +720,39 @@ function renderBoardChain(game, forceRelayout = false) {
     ensureBoardDropButtons();
 
     if (layout.leftDrop) {
-        renderCache.leftDropEl.style.left = `${layout.leftDrop.x}px`;
-        renderCache.leftDropEl.style.top = `${layout.leftDrop.y}px`;
-        renderCache.leftDropEl.style.width = `${layout.leftDrop.w}px`;
-        renderCache.leftDropEl.style.height = `${layout.leftDrop.h}px`;
+        for (const el of [renderCache.leftDropEl, renderCache.leftMarkerEl]) {
+            el.style.left = `${layout.leftDrop.x}px`;
+            el.style.top = `${layout.leftDrop.y}px`;
+            el.style.width = `${layout.leftDrop.w}px`;
+            el.style.height = `${layout.leftDrop.h}px`;
+        }
     }
     if (layout.rightDrop) {
-        renderCache.rightDropEl.style.left = `${layout.rightDrop.x}px`;
-        renderCache.rightDropEl.style.top = `${layout.rightDrop.y}px`;
-        renderCache.rightDropEl.style.width = `${layout.rightDrop.w}px`;
-        renderCache.rightDropEl.style.height = `${layout.rightDrop.h}px`;
+        for (const el of [renderCache.rightDropEl, renderCache.rightMarkerEl]) {
+            el.style.left = `${layout.rightDrop.x}px`;
+            el.style.top = `${layout.rightDrop.y}px`;
+            el.style.width = `${layout.rightDrop.w}px`;
+            el.style.height = `${layout.rightDrop.h}px`;
+        }
     }
+
+    if (chain.length === 1 && appState.lastChainLength === 0) {
+        centerBoardView();
+    } else if (hadLayout && chain.length > 0) {
+        if (els.chainScroll.scrollWidth > els.chainScroll.clientWidth) {
+            els.chainScroll.scrollLeft += (renderCache.lastShiftX - prevShiftX);
+        }
+        if (els.chainScroll.scrollHeight > els.chainScroll.clientHeight) {
+            els.chainScroll.scrollTop += (renderCache.lastShiftY - prevShiftY);
+        }
+        if (grewLeft && layout.leftDrop) {
+            scrollRectIntoBoardView(layout.leftDrop);
+        } else if (grewRight && layout.rightDrop) {
+            scrollRectIntoBoardView(layout.rightDrop);
+        }
+    }
+
+    updateBoardCenterButton(chain.length);
 
     appState.lastChainLength = chain.length;
     appState.lastChainLeftId = firstId;
@@ -644,6 +764,35 @@ function getActiveBoardTileId() {
         return appState.draggingTileId;
     }
     return appState.selectedTileId;
+}
+
+function updateDirectionControls(game) {
+    const chain = game.chain || [];
+    const showBar = chain.length > 0 && game.phase === 'PLAYING';
+    els.chainDirectionBar.classList.toggle('hidden', !showBar);
+    if (!showBar) {
+        return;
+    }
+
+    const layout = renderCache.lastLayout;
+    const leftDir = layout?.leftNextDir || game.leftDirection || 'LEFT';
+    const rightDir = layout?.rightNextDir || game.rightDirection || 'RIGHT';
+    const leftAllowed = layout?.leftAllowedDirs || { LEFT: true, UP: true, DOWN: true, RIGHT: false };
+    const rightAllowed = layout?.rightAllowedDirs || { LEFT: false, UP: true, DOWN: true, RIGHT: true };
+
+    els.dirLeftPip.textContent = game.leftEnd !== undefined && game.leftEnd !== null ? String(game.leftEnd) : '—';
+    els.dirRightPip.textContent = game.rightEnd !== undefined && game.rightEnd !== null ? String(game.rightEnd) : '—';
+
+    for (const btn of els.dirButtons) {
+        const end = btn.dataset.end;
+        const dir = btn.dataset.dir;
+        const activeDir = end === 'LEFT' ? leftDir : rightDir;
+        const allowedMap = end === 'LEFT' ? leftAllowed : rightAllowed;
+        const isAllowed = Boolean(allowedMap[dir]);
+        btn.classList.toggle('active', dir === activeDir);
+        btn.disabled = !isAllowed;
+        btn.title = isAllowed ? '' : t('table.dirBlocked');
+    }
 }
 
 function updateDropZones(game) {
@@ -669,13 +818,30 @@ function updateDropZones(game) {
     renderCache.leftDropEl.classList.toggle('hidden', !showLeftDrop);
     renderCache.rightDropEl.classList.toggle('hidden', !showRightDrop);
 
-    if (showLeftDrop && game.leftEnd !== null && game.leftEnd !== undefined) {
-        renderCache.leftDropEl.textContent = String(game.leftEnd);
-        renderCache.leftDropEl.setAttribute('aria-label', t('table.dropLeft', { value: game.leftEnd }));
+    const layout = renderCache.lastLayout;
+    const leftArrow = DIR_ARROWS[layout?.leftNextDir || game.leftDirection || 'LEFT'] || '←';
+    const rightArrow = DIR_ARROWS[layout?.rightNextDir || game.rightDirection || 'RIGHT'] || '→';
+
+    const showLeftMarker = chain.length > 0 && game.phase === 'PLAYING' && !showLeftDrop;
+    const showRightMarker = chain.length > 0 && game.phase === 'PLAYING' && !showRightDrop;
+    renderCache.leftMarkerEl.classList.toggle('hidden', !showLeftMarker);
+    renderCache.rightMarkerEl.classList.toggle('hidden', !showRightMarker);
+
+    if (game.leftEnd !== null && game.leftEnd !== undefined) {
+        if (showLeftDrop) {
+            renderCache.leftDropEl.textContent = `${leftArrow} ${game.leftEnd}`;
+            renderCache.leftDropEl.setAttribute('aria-label', t('table.dropLeft', { value: game.leftEnd }));
+        } else if (showLeftMarker) {
+            renderCache.leftMarkerEl.textContent = `${leftArrow} ${game.leftEnd}`;
+        }
     }
-    if (showRightDrop && game.rightEnd !== null && game.rightEnd !== undefined) {
-        renderCache.rightDropEl.textContent = String(game.rightEnd);
-        renderCache.rightDropEl.setAttribute('aria-label', t('table.dropRight', { value: game.rightEnd }));
+    if (game.rightEnd !== null && game.rightEnd !== undefined) {
+        if (showRightDrop) {
+            renderCache.rightDropEl.textContent = `${rightArrow} ${game.rightEnd}`;
+            renderCache.rightDropEl.setAttribute('aria-label', t('table.dropRight', { value: game.rightEnd }));
+        } else if (showRightMarker) {
+            renderCache.rightMarkerEl.textContent = `${rightArrow} ${game.rightEnd}`;
+        }
     }
 }
 
@@ -805,6 +971,7 @@ function renderTable(game) {
     renderCache.movesByTile = movesByTile;
 
     renderBoardChain(game, false);
+    updateDirectionControls(game);
     updateDropZones(game);
 
     // Self metadata
@@ -963,6 +1130,8 @@ function onDragPointerMove(e) {
         els.feltTable.classList.add('drag-active');
         updateHandClasses();
         if (appState.game) {
+            renderBoardChain(appState.game, false);
+            updateDirectionControls(appState.game);
             updateDropZones(appState.game);
             updateHandHint(appState.game, renderCache.movesByTile);
         }
@@ -1009,6 +1178,8 @@ function finishActiveDrag(commit) {
         }
         updateHandClasses();
         if (appState.game) {
+            renderBoardChain(appState.game, false);
+            updateDirectionControls(appState.game);
             updateDropZones(appState.game);
             updateHandHint(appState.game, renderCache.movesByTile);
         }
@@ -1055,7 +1226,7 @@ function onBoardPointerDown(e) {
         pointerId: e.pointerId,
         startX: e.clientX,
         startY: e.clientY,
-        startPanX: appState.boardPanX,
+        startScrollLeft: els.chainScroll.scrollLeft,
         startScrollTop: els.chainScroll.scrollTop,
         active: false,
     };
@@ -1079,14 +1250,11 @@ function onBoardPointerMove(e) {
         els.chainScroll.classList.add('is-panning');
     }
 
-    appState.boardPanX = boardDrag.startPanX + dx;
+    if (els.chainScroll.scrollWidth > els.chainScroll.clientWidth) {
+        els.chainScroll.scrollLeft = boardDrag.startScrollLeft - dx;
+    }
     if (els.chainScroll.scrollHeight > els.chainScroll.clientHeight) {
         els.chainScroll.scrollTop = boardDrag.startScrollTop - dy;
-    }
-
-    if (appState.game) {
-        renderBoardChain(appState.game, false);
-        updateDropZones(appState.game);
     }
 }
 
@@ -1121,21 +1289,42 @@ function onHandTileClick(tileId, tileMoves) {
     }
     updateHandClasses();
     if (appState.game) {
+        renderBoardChain(appState.game, false);
+        updateDirectionControls(appState.game);
         updateDropZones(appState.game);
         updateHandHint(appState.game, renderCache.movesByTile);
     }
 }
 
 function playTile(tileId, end) {
-    sendOrWarn({
+    const game = appState.game;
+    const payload = {
         type: 'PLAY_TILE',
         tileId,
         end,
-    });
+    };
+
+    if (game && (end === 'LEFT' || end === 'RIGHT') && (game.chain || []).length > 0) {
+        const handTile = (game.yourHand || []).find((t) => t.id === tileId);
+        const tileIsDouble = Boolean(handTile && handTile.a === handTile.b);
+        const layout = computeBoardLayout(game.chain, getBoardViewportWidth(), {
+            leftDirection: game.leftDirection,
+            rightDirection: game.rightDirection,
+            leftAutoVertical: game.leftAutoVertical,
+            rightAutoVertical: game.rightAutoVertical,
+            selectedIsDouble: tileIsDouble,
+        });
+        payload.direction = end === 'LEFT' ? layout.leftNextDir : layout.rightNextDir;
+        payload.autoVertical = end === 'LEFT' ? layout.leftAutoVertical : layout.rightAutoVertical;
+    }
+
+    sendOrWarn(payload);
     appState.selectedTileId = null;
     appState.draggingTileId = null;
     updateHandClasses();
     if (appState.game) {
+        renderBoardChain(appState.game, false);
+        updateDirectionControls(appState.game);
         updateDropZones(appState.game);
         updateHandHint(appState.game, renderCache.movesByTile);
     }
@@ -1241,6 +1430,7 @@ if (typeof ResizeObserver !== 'undefined') {
             resizeRafId = 0;
             if (appState.game && appState.game.phase !== 'LOBBY') {
                 renderBoardChain(appState.game, false);
+                updateDirectionControls(appState.game);
                 updateDropZones(appState.game);
             }
         });
@@ -1353,6 +1543,20 @@ els.leaveTableBtn.addEventListener('click', () => sendOrWarn({ type: 'LEAVE_ROOM
 els.dropCenterBtn.addEventListener('click', () => playSelected(null));
 els.drawBtn.addEventListener('click', () => sendOrWarn({ type: 'DRAW_TILE' }));
 els.passBtn.addEventListener('click', () => sendOrWarn({ type: 'PASS_TURN' }));
+els.boardCenterBtn.addEventListener('click', centerBoardView);
+els.dirButtons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+        if (btn.disabled) return;
+        const end = btn.dataset.end;
+        const direction = btn.dataset.dir;
+        if (!end || !direction) return;
+        sendOrWarn({
+            type: 'SET_CHAIN_DIRECTION',
+            end,
+            direction,
+        });
+    });
+});
 els.chainScroll.addEventListener('pointerdown', onBoardPointerDown);
 
 function toggleRules(open) {

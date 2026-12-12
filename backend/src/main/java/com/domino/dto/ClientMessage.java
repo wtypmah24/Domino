@@ -10,6 +10,20 @@ public record ClientMessage(
         Integer maxPlayers,
         String rejoinToken,
         Integer tileId,
-        String end
+        String end,
+        String direction,
+        Boolean autoVertical
 ) {
+
+    public ClientMessage(
+            String type,
+            String nickname,
+            String roomCode,
+            Integer maxPlayers,
+            String rejoinToken,
+            Integer tileId,
+            String end
+    ) {
+        this(type, nickname, roomCode, maxPlayers, rejoinToken, tileId, end, null, null);
+    }
 }

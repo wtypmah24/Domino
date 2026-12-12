@@ -13,6 +13,10 @@ public final class GameState {
     private int currentIndex;
     private int leftEnd;
     private int rightEnd;
+    private ChainDirection leftDirection = ChainDirection.LEFT;
+    private ChainDirection rightDirection = ChainDirection.RIGHT;
+    private boolean leftAutoVertical;
+    private boolean rightAutoVertical;
     private int openingTileId = -1;
     private String openingPlayerId;
     private GamePhase phase = GamePhase.PLAYING;
@@ -72,6 +76,22 @@ public final class GameState {
         return rightEnd;
     }
 
+    public ChainDirection leftDirection() {
+        return leftDirection;
+    }
+
+    public ChainDirection rightDirection() {
+        return rightDirection;
+    }
+
+    public boolean leftAutoVertical() {
+        return leftAutoVertical;
+    }
+
+    public boolean rightAutoVertical() {
+        return rightAutoVertical;
+    }
+
     public int openingTileId() {
         return openingTileId;
     }
@@ -103,6 +123,22 @@ public final class GameState {
 
     void setRightEnd(int rightEnd) {
         this.rightEnd = rightEnd;
+    }
+
+    void setLeftDirection(ChainDirection leftDirection) {
+        this.leftDirection = leftDirection;
+    }
+
+    void setRightDirection(ChainDirection rightDirection) {
+        this.rightDirection = rightDirection;
+    }
+
+    void setLeftAutoVertical(boolean leftAutoVertical) {
+        this.leftAutoVertical = leftAutoVertical;
+    }
+
+    void setRightAutoVertical(boolean rightAutoVertical) {
+        this.rightAutoVertical = rightAutoVertical;
     }
 
     void setOpening(String playerId, int tileId) {

@@ -92,6 +92,17 @@ public final class GameEngine {
     }
 
     public void play(GameState state, String playerId, int tileId, ChainEnd end) {
+        play(state, playerId, tileId, end, null, null);
+    }
+
+    public void play(
+            GameState state,
+            String playerId,
+            int tileId,
+            ChainEnd end,
+            ChainDirection direction,
+            Boolean autoVertical
+    ) {
         ensureTurn(state, playerId);
         PlayerState player = state.player(playerId);
         DominoTile tile = tileInHand(player, tileId);
@@ -100,8 +111,12 @@ public final class GameEngine {
                 throw new GameException(GameErrorCode.ILLEGAL_MOVE, "The first tile must be the opening tile");
             }
             player.take(tileId);
-            state.addToRight(new PlacedTile(tile.id(), tile.a(), tile.b(), tile.isDouble()));
+            state.addToRight(new PlacedTile(tile.id(), tile.a(), tile.b(), tile.isDouble(), ChainDirection.ANCHOR));
             state.setEnds(tile.a(), tile.b());
+            state.setLeftDirection(ChainDirection.LEFT);
+            state.setRightDirection(ChainDirection.RIGHT);
+            state.setLeftAutoVertical(false);
+            state.setRightAutoVertical(false);
         } else {
             if (end == null) {
                 throw new GameException(GameErrorCode.ILLEGAL_MOVE, "Choose the left or right end");
@@ -110,14 +125,27 @@ public final class GameEngine {
             if (!tile.matches(open)) {
                 throw new GameException(GameErrorCode.ILLEGAL_MOVE, "That tile does not match this end");
             }
+            ChainDirection placedDir = resolvePlacementDirection(state, end, direction);
             player.take(tileId);
             int outward = tile.otherEnd(open);
             if (end == ChainEnd.RIGHT) {
-                state.addToRight(new PlacedTile(tile.id(), open, outward, tile.isDouble()));
+                state.addToRight(new PlacedTile(tile.id(), open, outward, tile.isDouble(), placedDir));
                 state.setRightEnd(outward);
+                state.setRightDirection(placedDir);
+                if (autoVertical != null) {
+                    state.setRightAutoVertical(autoVertical);
+                } else if (direction != null) {
+                    state.setRightAutoVertical(false);
+                }
             } else {
-                state.addToLeft(new PlacedTile(tile.id(), outward, open, tile.isDouble()));
+                state.addToLeft(new PlacedTile(tile.id(), outward, open, tile.isDouble(), placedDir));
                 state.setLeftEnd(outward);
+                state.setLeftDirection(placedDir);
+                if (autoVertical != null) {
+                    state.setLeftAutoVertical(autoVertical);
+                } else if (direction != null) {
+                    state.setLeftAutoVertical(false);
+                }
             }
         }
         if (player.hand().isEmpty()) {
@@ -126,6 +154,60 @@ public final class GameEngine {
         }
         advanceTurn(state);
         resolveBlocked(state);
+    }
+
+    public void setChainDirection(GameState state, String playerId, ChainEnd end, ChainDirection direction) {
+        if (state.phase() != GamePhase.PLAYING) {
+            throw new GameException(GameErrorCode.ILLEGAL_MOVE, "This round is already over");
+        }
+        if (!state.chainOpen()) {
+            throw new GameException(GameErrorCode.ILLEGAL_MOVE, "Place the opening tile first");
+        }
+        PlayerState player = state.player(playerId);
+        if (player.abandoned()) {
+            throw new GameException(GameErrorCode.NOT_YOUR_TURN, "You have left this round");
+        }
+        if (end == null) {
+            throw new GameException(GameErrorCode.INVALID_MESSAGE, "End must be LEFT or RIGHT");
+        }
+        if (direction == null || !direction.isGrowthDirection()) {
+            throw new GameException(GameErrorCode.INVALID_MESSAGE, "Direction must be UP, DOWN, LEFT, or RIGHT");
+        }
+        validateDirectionForEnd(state, end, direction);
+        if (end == ChainEnd.LEFT) {
+            state.setLeftDirection(direction);
+            state.setLeftAutoVertical(false);
+        } else {
+            state.setRightDirection(direction);
+            state.setRightAutoVertical(false);
+        }
+    }
+
+    private ChainDirection resolvePlacementDirection(GameState state, ChainEnd end, ChainDirection requested) {
+        if (requested == null) {
+            return end == ChainEnd.LEFT ? state.leftDirection() : state.rightDirection();
+        }
+        if (!requested.isGrowthDirection()) {
+            throw new GameException(GameErrorCode.INVALID_MESSAGE, "Direction must be UP, DOWN, LEFT, or RIGHT");
+        }
+        validateDirectionForEnd(state, end, requested);
+        return requested;
+    }
+
+    private void validateDirectionForEnd(GameState state, ChainEnd end, ChainDirection direction) {
+        PlacedTile tip = end == ChainEnd.LEFT
+                ? state.chain().get(0)
+                : state.chain().get(state.chain().size() - 1);
+        ChainDirection tipDir = tip.direction();
+        ChainDirection forbidden;
+        if (tipDir == null || tipDir == ChainDirection.ANCHOR) {
+            forbidden = end == ChainEnd.LEFT ? ChainDirection.RIGHT : ChainDirection.LEFT;
+        } else {
+            forbidden = tipDir.opposite();
+        }
+        if (direction == forbidden) {
+            throw new GameException(GameErrorCode.ILLEGAL_MOVE, "Cannot reverse chain back onto the previous tile");
+        }
     }
 
     public DominoTile draw(GameState state, String playerId) {

@@ -11,6 +11,7 @@ import com.domino.dto.RevealedHandView;
 import com.domino.dto.RoundView;
 import com.domino.dto.ServerEvent;
 import com.domino.dto.TileView;
+import com.domino.game.ChainDirection;
 import com.domino.game.ChainEnd;
 import com.domino.game.DominoTile;
 import com.domino.game.GameEngine;
@@ -98,6 +99,7 @@ public class RoomService {
                 case "LEAVE_ROOM" -> leaveRoom(connection);
                 case "START_GAME" -> startGame(connection);
                 case "PLAY_TILE" -> playTile(connection, message);
+                case "SET_CHAIN_DIRECTION" -> setChainDirection(connection, message);
                 case "DRAW_TILE" -> drawTile(connection);
                 case "PASS_TURN" -> passTurn(connection);
                 default -> throw new GameException(GameErrorCode.UNKNOWN_TYPE, "Unsupported event type: " + type);
@@ -430,6 +432,7 @@ public class RoomService {
             throw new GameException(GameErrorCode.INVALID_MESSAGE, "Tile id is required");
         }
         ChainEnd end = parseChainEnd(message.end());
+        ChainDirection direction = parseChainDirection(message.direction(), false);
         SessionBinding binding = requireBinding(connection);
         GameRoom room = requireRoom(binding.roomCode());
         Instant now = clock.instant();
@@ -437,7 +440,7 @@ public class RoomService {
         synchronized (room.lock()) {
             GameState game = requireActiveGame(room);
             Player actor = requirePlayer(room, binding.playerId());
-            gameEngine.play(game, actor.id(), message.tileId(), end);
+            gameEngine.play(game, actor.id(), message.tileId(), end, direction, message.autoVertical());
             room.touch(now);
             if (game.phase() == GamePhase.FINISHED) {
                 applyScoringIfNeeded(room);
@@ -445,6 +448,26 @@ public class RoomService {
             } else {
                 deliveries = broadcastDeliveries(room, "GAME_STATE_UPDATED", actor.id());
             }
+        }
+        deliver(deliveries);
+    }
+
+    private void setChainDirection(ClientConnection connection, ClientMessage message) {
+        ChainEnd end = parseChainEnd(message.end());
+        if (end == null) {
+            throw new GameException(GameErrorCode.INVALID_MESSAGE, "End must be LEFT or RIGHT");
+        }
+        ChainDirection direction = parseChainDirection(message.direction(), true);
+        SessionBinding binding = requireBinding(connection);
+        GameRoom room = requireRoom(binding.roomCode());
+        Instant now = clock.instant();
+        List<Delivery> deliveries;
+        synchronized (room.lock()) {
+            GameState game = requireActiveGame(room);
+            Player actor = requirePlayer(room, binding.playerId());
+            gameEngine.setChainDirection(game, actor.id(), end, direction);
+            room.touch(now);
+            deliveries = broadcastDeliveries(room, "GAME_STATE_UPDATED", actor.id());
         }
         deliver(deliveries);
     }
@@ -534,6 +557,22 @@ public class RoomService {
             case "LEFT" -> ChainEnd.LEFT;
             case "RIGHT" -> ChainEnd.RIGHT;
             default -> throw new GameException(GameErrorCode.INVALID_MESSAGE, "End must be LEFT or RIGHT");
+        };
+    }
+
+    private ChainDirection parseChainDirection(String raw, boolean required) {
+        if (raw == null || raw.isBlank()) {
+            if (required) {
+                throw new GameException(GameErrorCode.INVALID_MESSAGE, "Direction must be UP, DOWN, LEFT, or RIGHT");
+            }
+            return null;
+        }
+        return switch (raw.trim().toUpperCase(Locale.ROOT)) {
+            case "UP", "U" -> ChainDirection.UP;
+            case "DOWN", "D" -> ChainDirection.DOWN;
+            case "LEFT", "L" -> ChainDirection.LEFT;
+            case "RIGHT", "R" -> ChainDirection.RIGHT;
+            default -> throw new GameException(GameErrorCode.INVALID_MESSAGE, "Direction must be UP, DOWN, LEFT, or RIGHT");
         };
     }
 
@@ -632,7 +671,13 @@ public class RoomService {
         List<PlacedTileView> chain = game == null
                 ? List.of()
                 : game.chain().stream()
-                .map(pt -> new PlacedTileView(pt.tileId(), pt.leftValue(), pt.rightValue(), pt.doublet()))
+                .map(pt -> new PlacedTileView(
+                        pt.tileId(),
+                        pt.leftValue(),
+                        pt.rightValue(),
+                        pt.doublet(),
+                        pt.direction() == null ? null : pt.direction().name()
+                ))
                 .toList();
 
         List<MoveView> legalMoves = yourTurn
@@ -687,6 +732,10 @@ public class RoomService {
                 game == null ? 0 : game.boneyardCount(),
                 game != null && game.chainOpen() ? game.leftEnd() : null,
                 game != null && game.chainOpen() ? game.rightEnd() : null,
+                game != null && game.chainOpen() ? game.leftDirection().name() : null,
+                game != null && game.chainOpen() ? game.rightDirection().name() : null,
+                game != null && game.chainOpen() && game.leftAutoVertical(),
+                game != null && game.chainOpen() && game.rightAutoVertical(),
                 currentPlayerId,
                 yourTurn,
                 turnPaused,

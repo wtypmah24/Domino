@@ -137,10 +137,34 @@
                 <div id="turn-banner" class="turn-banner">
                     <span id="turn-status-text" data-i18n="table.waiting">Waiting...</span>
                 </div>
-                <div class="chain-readout" id="chain-readout">
-                    <span><span data-i18n="table.leftLabel">Left:</span> <strong id="left-end-text">—</strong></span>
-                    <span class="readout-sep" aria-hidden="true">•</span>
-                    <span><span data-i18n="table.rightLabel">Right:</span> <strong id="right-end-text">—</strong></span>
+                <div class="board-bar-right">
+                    <button id="board-center-btn" class="btn btn-ghost btn-sm board-center-btn hidden" type="button" data-i18n="table.centerView">Center</button>
+                    <div class="chain-readout" id="chain-readout">
+                        <span><span data-i18n="table.leftLabel">Left:</span> <strong id="left-end-text">—</strong></span>
+                        <span class="readout-sep" aria-hidden="true">•</span>
+                        <span><span data-i18n="table.rightLabel">Right:</span> <strong id="right-end-text">—</strong></span>
+                    </div>
+                </div>
+            </div>
+
+            <div id="chain-direction-bar" class="chain-direction-bar hidden" aria-label="Chain growth direction" data-i18n-aria-label="table.dirBarAria">
+                <div class="dir-group" data-end="LEFT">
+                    <span class="dir-end-label"><span data-i18n="table.leftEndShort">L</span> <strong id="dir-left-pip">—</strong></span>
+                    <div class="dir-btn-row" role="group" aria-label="Left end direction" data-i18n-aria-label="table.leftDirAria">
+                        <button type="button" class="dir-btn" data-end="LEFT" data-dir="LEFT" title="Grow left" aria-label="Grow left">←</button>
+                        <button type="button" class="dir-btn" data-end="LEFT" data-dir="UP" title="Grow up" aria-label="Grow up">↑</button>
+                        <button type="button" class="dir-btn" data-end="LEFT" data-dir="DOWN" title="Grow down" aria-label="Grow down">↓</button>
+                        <button type="button" class="dir-btn" data-end="LEFT" data-dir="RIGHT" title="Grow right" aria-label="Grow right">→</button>
+                    </div>
+                </div>
+                <div class="dir-group" data-end="RIGHT">
+                    <span class="dir-end-label"><span data-i18n="table.rightEndShort">R</span> <strong id="dir-right-pip">—</strong></span>
+                    <div class="dir-btn-row" role="group" aria-label="Right end direction" data-i18n-aria-label="table.rightDirAria">
+                        <button type="button" class="dir-btn" data-end="RIGHT" data-dir="LEFT" title="Grow left" aria-label="Grow left">←</button>
+                        <button type="button" class="dir-btn" data-end="RIGHT" data-dir="UP" title="Grow up" aria-label="Grow up">↑</button>
+                        <button type="button" class="dir-btn" data-end="RIGHT" data-dir="DOWN" title="Grow down" aria-label="Grow down">↓</button>
+                        <button type="button" class="dir-btn" data-end="RIGHT" data-dir="RIGHT" title="Grow right" aria-label="Grow right">→</button>
+                    </div>
                 </div>
             </div>
 

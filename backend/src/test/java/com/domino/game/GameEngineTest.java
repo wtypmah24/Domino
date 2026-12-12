@@ -350,4 +350,55 @@ class GameEngineTest {
         assertEquals("p3", state.currentPlayerId());
         assertFalse(engine4.legalMoves(state, "p3").isEmpty());
     }
+
+    @Test
+    void chainDirectionChangesAffectOnlySubsequentTilesAndRejectReversals() {
+        GameEngine engine = engine();
+        List<DominoTile> deck = deckStartingWith(List.of(
+                t(6, 6), t(1, 6),
+                t(2, 6), t(1, 2),
+                t(0, 1), t(1, 3),
+                t(0, 2), t(1, 4),
+                t(0, 3), t(1, 5),
+                t(0, 4), t(2, 3),
+                t(0, 5), t(2, 4)
+        ));
+        GameState state = engine.deal(List.of("p1", "p2"), deck);
+
+        engine.play(state, "p1", t(6, 6).id(), null);
+        assertEquals(ChainDirection.ANCHOR, state.chain().get(0).direction());
+        assertEquals(ChainDirection.LEFT, state.leftDirection());
+        assertEquals(ChainDirection.RIGHT, state.rightDirection());
+
+        // Cannot reverse onto the opening tile
+        assertThrows(GameException.class,
+                () -> engine.setChainDirection(state, "p2", ChainEnd.RIGHT, ChainDirection.LEFT));
+        assertThrows(GameException.class,
+                () -> engine.setChainDirection(state, "p2", ChainEnd.LEFT, ChainDirection.RIGHT));
+
+        // Change RIGHT direction to DOWN and LEFT direction to UP before placing
+        engine.setChainDirection(state, "p2", ChainEnd.RIGHT, ChainDirection.DOWN);
+        engine.setChainDirection(state, "p1", ChainEnd.LEFT, ChainDirection.UP);
+        assertEquals(ChainDirection.DOWN, state.rightDirection());
+        assertEquals(ChainDirection.UP, state.leftDirection());
+
+        // p2 places 1-6 on LEFT -> takes UP direction; anchor unchanged
+        engine.play(state, "p2", t(1, 6).id(), ChainEnd.LEFT);
+        assertEquals(ChainDirection.UP, state.chain().get(0).direction());
+        assertEquals(ChainDirection.ANCHOR, state.chain().get(1).direction());
+
+        // p1 places 2-6 on RIGHT -> takes DOWN direction; previous tiles unchanged
+        engine.play(state, "p1", t(2, 6).id(), ChainEnd.RIGHT);
+        assertEquals(ChainDirection.UP, state.chain().get(0).direction());
+        assertEquals(ChainDirection.ANCHOR, state.chain().get(1).direction());
+        assertEquals(ChainDirection.DOWN, state.chain().get(2).direction());
+
+        // From DOWN, cannot reverse directly UP, but can turn LEFT or RIGHT
+        assertThrows(GameException.class,
+                () -> engine.setChainDirection(state, "p2", ChainEnd.RIGHT, ChainDirection.UP));
+        engine.setChainDirection(state, "p2", ChainEnd.RIGHT, ChainDirection.LEFT);
+        assertEquals(ChainDirection.LEFT, state.rightDirection());
+        // Existing placed tile still has DOWN
+        assertEquals(ChainDirection.DOWN, state.chain().get(2).direction());
+    }
 }
