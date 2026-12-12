@@ -14,7 +14,7 @@ export class DominoSocket {
         }
         this.closedByApp = false;
         const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const url = `${proto}//${window.location.host}/ws`;
+        const url = `${proto}//${window.location.host}/domino/ws`;
         this.onStatus('connecting');
 
         const socket = new WebSocket(url);

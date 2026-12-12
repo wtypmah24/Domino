@@ -1,5 +1,5 @@
-import { renderChainTile, renderHandTile, renderMiniTile } from '/js/tiles.js';
-import { DominoSocket } from '/js/ws.js';
+import { renderChainTile, renderHandTile, renderMiniTile } from './tiles.js';
+import { DominoSocket } from './ws.js';
 
 const SESSION_KEY = 'kozel_active_session';
 const NICKNAME_KEY = 'kozel_nickname';
