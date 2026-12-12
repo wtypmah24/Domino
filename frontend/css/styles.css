@@ -63,6 +63,7 @@ body {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    flex-wrap: wrap;
     gap: 12px;
     padding: 6px 4px;
 }
@@ -122,7 +123,45 @@ body {
 .topbar-meta {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 8px;
+}
+
+.lang-switch {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid var(--surface-border);
+    border-radius: var(--radius-sm);
+    background: rgba(255, 255, 255, 0.04);
+    padding: 2px;
+    gap: 2px;
+}
+
+.lang-btn {
+    appearance: none;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text-muted);
+    font-family: inherit;
+    font-size: 0.78rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    padding: 5px 9px;
+    min-height: 30px;
+    cursor: pointer;
+    transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+
+.lang-btn:hover:not(.active) {
+    color: var(--text);
+    background: rgba(255, 255, 255, 0.07);
+}
+
+.lang-btn.active {
+    background: rgba(229, 184, 75, 0.2);
+    border-color: var(--accent);
+    color: var(--accent);
 }
 
 /* PILLS & BADGES */

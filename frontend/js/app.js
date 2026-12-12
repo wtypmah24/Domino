@@ -1,3 +1,12 @@
+import {
+    applyStaticTranslations,
+    formatGameStatus,
+    formatRoundSummary,
+    getLang,
+    setLang,
+    t,
+    translateServerError,
+} from './i18n.js';
 import { renderChainTile, renderHandTile, renderMiniTile } from './tiles.js';
 import { DominoSocket } from './ws.js';
 
@@ -6,6 +15,7 @@ const NICKNAME_KEY = 'kozel_nickname';
 
 const els = {
     wsPill: document.getElementById('ws-status-pill'),
+    langButtons: Array.from(document.querySelectorAll('.lang-btn')),
     toasts: document.getElementById('toast-container'),
 
     screenHome: document.getElementById('screen-home'),
@@ -79,6 +89,7 @@ const els = {
 
 const appState = {
     maxPlayers: 4,
+    wsStatus: 'connecting',
     game: null,
     selectedTileId: null,
     lastChainLength: 0,
@@ -122,11 +133,36 @@ function showToast(text, isError = false) {
     }, 3600);
 }
 
+function renderWsStatus() {
+    if (appState.wsStatus === 'open') {
+        els.wsPill.textContent = t('ws.connected');
+        els.wsPill.className = 'pill pill-ok';
+    } else if (appState.wsStatus === 'connecting') {
+        els.wsPill.textContent = t('ws.connecting');
+        els.wsPill.className = 'pill pill-warn';
+    } else {
+        els.wsPill.textContent = t('ws.reconnecting');
+        els.wsPill.className = 'pill pill-warn';
+    }
+}
+
+function applyLanguage() {
+    const lang = getLang();
+    els.langButtons.forEach((btn) => {
+        const isActive = btn.dataset.lang === lang;
+        btn.classList.toggle('active', isActive);
+        btn.setAttribute('aria-pressed', String(isActive));
+    });
+    applyStaticTranslations();
+    renderWsStatus();
+    render();
+}
+
 const socket = new DominoSocket({
     onStatus(status) {
+        appState.wsStatus = status;
+        renderWsStatus();
         if (status === 'open') {
-            els.wsPill.textContent = 'Connected';
-            els.wsPill.className = 'pill pill-ok';
             const saved = loadSavedSession();
             if (saved && saved.roomCode && saved.rejoinToken) {
                 appState.autoReconnecting = true;
@@ -136,12 +172,6 @@ const socket = new DominoSocket({
                     rejoinToken: saved.rejoinToken,
                 });
             }
-        } else if (status === 'connecting') {
-            els.wsPill.textContent = 'Connecting...';
-            els.wsPill.className = 'pill pill-warn';
-        } else {
-            els.wsPill.textContent = 'Reconnecting...';
-            els.wsPill.className = 'pill pill-warn';
         }
         renderResumeBanner();
     },
@@ -156,7 +186,7 @@ const socket = new DominoSocket({
                 return;
             }
             appState.autoReconnecting = false;
-            showToast(event.message || 'Action failed', true);
+            showToast(translateServerError(event.code, event.message), true);
             return;
         }
 
@@ -167,7 +197,7 @@ const socket = new DominoSocket({
             appState.game = null;
             appState.selectedTileId = null;
             render();
-            showToast('You left the room');
+            showToast(t('toast.leftRoom'));
             return;
         }
 
@@ -176,16 +206,16 @@ const socket = new DominoSocket({
         }
 
         if (event.type === 'TILE_DRAWN' && event.drawnTile) {
-            showToast(`Drew ${event.drawnTile.a}-${event.drawnTile.b}`);
+            showToast(t('toast.drewTile', { a: event.drawnTile.a, b: event.drawnTile.b }));
         } else if (event.type === 'PLAYER_DISCONNECTED' && event.state) {
             const who = findPlayerName(event.state, event.actorPlayerId);
             if (who) {
-                showToast(`${who} disconnected`);
+                showToast(t('toast.disconnected', { name: who }));
             }
         } else if (event.type === 'PLAYER_RECONNECTED' && event.state && event.actorPlayerId !== event.state.yourPlayerId) {
             const who = findPlayerName(event.state, event.actorPlayerId);
             if (who) {
-                showToast(`${who} reconnected`);
+                showToast(t('toast.reconnected', { name: who }));
             }
         }
 
@@ -211,7 +241,7 @@ function findPlayerName(game, playerId) {
 
 function sendOrWarn(payload) {
     if (!socket.send(payload)) {
-        showToast('Not connected to server yet. Please wait...', true);
+        showToast(t('toast.notConnected'), true);
     }
 }
 
@@ -230,7 +260,7 @@ function currentNickname() {
 function renderResumeBanner() {
     const saved = loadSavedSession();
     if (!appState.game && saved && saved.roomCode && saved.rejoinToken) {
-        els.resumeDetails.textContent = `Resume your seat in room ${saved.roomCode}`;
+        els.resumeDetails.textContent = t('resume.detailsRoom', { roomCode: saved.roomCode });
         els.resumeBanner.classList.remove('hidden');
     } else {
         els.resumeBanner.classList.add('hidden');
@@ -264,7 +294,7 @@ function render() {
 function renderLobby(game) {
     els.lobbyRoomCode.textContent = game.roomCode;
     els.lobbySeatCount.textContent = `${game.players.length} / ${game.maxPlayers}`;
-    els.lobbyStatusText.textContent = game.status;
+    els.lobbyStatusText.textContent = formatGameStatus(game);
 
     els.lobbyPlayersList.innerHTML = '';
     for (const player of game.players) {
@@ -280,19 +310,19 @@ function renderLobby(game) {
         left.appendChild(seat);
 
         const name = document.createElement('strong');
-        name.textContent = player.nickname + (player.playerId === game.yourPlayerId ? ' (You)' : '');
+        name.textContent = player.nickname + (player.playerId === game.yourPlayerId ? t('badge.youSuffix') : '');
         left.appendChild(name);
 
         if (player.host) {
             const hostBadge = document.createElement('span');
             hostBadge.className = 'badge badge-gold';
-            hostBadge.textContent = 'Host';
+            hostBadge.textContent = t('badge.host');
             left.appendChild(hostBadge);
         }
 
         const status = document.createElement('span');
         status.className = `badge ${player.connected ? 'badge-ok' : 'badge-away'}`;
-        status.textContent = player.connected ? 'Online' : 'Reconnecting';
+        status.textContent = player.connected ? t('badge.online') : t('badge.reconnecting');
 
         li.appendChild(left);
         li.appendChild(status);
@@ -336,19 +366,19 @@ function renderTable(game) {
         const stateBadge = document.createElement('span');
         if (opp.abandoned) {
             stateBadge.className = 'badge badge-danger';
-            stateBadge.textContent = 'Left';
+            stateBadge.textContent = t('badge.left');
         } else if (goatSet.has(opp.playerId)) {
             stateBadge.className = 'badge badge-danger';
-            stateBadge.textContent = 'KOZEL';
+            stateBadge.textContent = t('badge.kozel');
         } else if (!opp.connected) {
             stateBadge.className = 'badge badge-away';
-            stateBadge.textContent = 'Away';
+            stateBadge.textContent = t('badge.away');
         } else if (isCurrent) {
             stateBadge.className = 'badge badge-gold';
-            stateBadge.textContent = 'Turn';
+            stateBadge.textContent = t('badge.turn');
         } else {
             stateBadge.className = 'badge badge-ok';
-            stateBadge.textContent = 'Online';
+            stateBadge.textContent = t('badge.online');
         }
         top.appendChild(stateBadge);
 
@@ -356,9 +386,9 @@ function renderTable(game) {
         stats.className = 'opponent-stats';
 
         const tilesCount = document.createElement('span');
-        tilesCount.textContent = `Tiles: ${opp.handSize}`;
+        tilesCount.textContent = t('opponent.tiles', { count: opp.handSize });
         const pts = document.createElement('span');
-        pts.textContent = `Score: ${opp.matchPoints}`;
+        pts.textContent = t('opponent.score', { points: opp.matchPoints });
         stats.appendChild(tilesCount);
         stats.appendChild(pts);
 
@@ -368,7 +398,7 @@ function renderTable(game) {
     }
 
     // Turn banner
-    els.turnStatusText.textContent = game.status;
+    els.turnStatusText.textContent = formatGameStatus(game);
     els.turnBanner.className = 'turn-banner';
     if (game.turnPaused) {
         els.turnBanner.classList.add('paused');
@@ -497,20 +527,22 @@ function playSelected(end) {
 
 function renderRoundSummary(game, goatSet) {
     const round = game.round;
-    els.roundReasonBadge.textContent = round.reason === 'EMPTY_HAND' ? 'Out of Tiles' : 'Blocked Game';
-    els.roundSummaryTitle.textContent = round.summary;
+    els.roundReasonBadge.textContent = round.reason === 'EMPTY_HAND'
+        ? t('round.reasonEmpty')
+        : t('round.reasonBlocked');
+    els.roundSummaryTitle.textContent = formatRoundSummary(game);
 
     if (game.youAreHost) {
         els.nextRoundBtn.classList.remove('hidden');
         els.nextRoundBtn.disabled = !game.actions?.canStart;
-        els.nextRoundBtn.textContent = game.matchOver ? 'Start New Match' : 'Next Round';
+        els.nextRoundBtn.textContent = game.matchOver ? t('round.startNewMatch') : t('round.nextRound');
         els.nextRoundWait.classList.add('hidden');
     } else {
         els.nextRoundBtn.classList.add('hidden');
         els.nextRoundWait.classList.remove('hidden');
         els.nextRoundWait.textContent = game.matchOver
-            ? 'Match over — waiting for host to start a new match...'
-            : 'Waiting for host to start the next round...';
+            ? t('round.waitNewMatch')
+            : t('round.waitNextRound');
     }
 
     const winners = new Set(round.winnerIds || []);
@@ -530,27 +562,27 @@ function renderRoundSummary(game, goatSet) {
         top.className = 'score-row-top';
 
         const name = document.createElement('strong');
-        name.textContent = player.nickname + (player.playerId === game.yourPlayerId ? ' (You)' : '');
+        name.textContent = player.nickname + (player.playerId === game.yourPlayerId ? t('badge.youSuffix') : '');
         top.appendChild(name);
 
         if (isGoat) {
             const b = document.createElement('span');
             b.className = 'badge badge-danger';
-            b.textContent = 'KOZEL';
+            b.textContent = t('badge.kozel');
             top.appendChild(b);
         } else if (isWinner) {
             const b = document.createElement('span');
             b.className = 'badge badge-ok';
-            b.textContent = round.tie ? 'Tie' : 'Winner';
+            b.textContent = round.tie ? t('round.tie') : t('round.winner');
             top.appendChild(b);
         }
 
         const nums = document.createElement('div');
         nums.className = 'score-row-numbers';
         const pipText = document.createElement('span');
-        pipText.textContent = `Hand pips: ${revealed ? revealed.pips : 0} (+${delta})`;
+        pipText.textContent = t('round.handPips', { pips: revealed ? revealed.pips : 0, delta });
         const totalText = document.createElement('span');
-        totalText.textContent = `Match: ${player.matchPoints} / ${game.goatThreshold}`;
+        totalText.textContent = t('round.matchScore', { points: player.matchPoints, threshold: game.goatThreshold });
         nums.appendChild(pipText);
         nums.appendChild(totalText);
 
@@ -571,6 +603,14 @@ function renderRoundSummary(game, goatSet) {
 }
 
 // Event bindings
+els.langButtons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+        if (setLang(btn.dataset.lang)) {
+            applyLanguage();
+        }
+    });
+});
+
 els.segButtons.forEach((btn) => {
     btn.addEventListener('click', () => {
         els.segButtons.forEach((b) => b.classList.remove('active'));
@@ -582,7 +622,7 @@ els.segButtons.forEach((btn) => {
 els.createRoomBtn.addEventListener('click', () => {
     const nickname = currentNickname();
     if (!nickname) {
-        showToast('Please enter your nickname first', true);
+        showToast(t('toast.enterNickname'), true);
         els.nicknameInput.focus();
         return;
     }
@@ -597,12 +637,12 @@ els.joinRoomBtn.addEventListener('click', () => {
     const nickname = currentNickname();
     const roomCode = els.roomCodeInput.value.trim().toUpperCase();
     if (!nickname) {
-        showToast('Please enter your nickname first', true);
+        showToast(t('toast.enterNickname'), true);
         els.nicknameInput.focus();
         return;
     }
     if (!roomCode) {
-        showToast('Please enter a room code', true);
+        showToast(t('toast.enterRoomCode'), true);
         els.roomCodeInput.focus();
         return;
     }
@@ -641,9 +681,9 @@ els.copyCodeBtn.addEventListener('click', async () => {
     if (!code) return;
     try {
         await navigator.clipboard.writeText(code);
-        showToast(`Copied code ${code}`);
+        showToast(t('toast.copiedCode', { code }));
     } catch {
-        showToast(`Room code: ${code}`);
+        showToast(t('toast.roomCodeFallback', { code }));
     }
 });
 
@@ -653,7 +693,7 @@ els.copyLinkBtn.addEventListener('click', async () => {
     const invite = `${window.location.origin}/?room=${encodeURIComponent(code)}`;
     try {
         await navigator.clipboard.writeText(invite);
-        showToast('Invite link copied!');
+        showToast(t('toast.copiedLink'));
     } catch {
         showToast(invite);
     }
@@ -696,6 +736,6 @@ els.rulesBackdrop.addEventListener('click', () => toggleRules(false));
     } catch {
         // Ignore
     }
-    render();
+    applyLanguage();
     socket.connect();
 })();

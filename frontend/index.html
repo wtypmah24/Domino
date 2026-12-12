@@ -14,13 +14,17 @@
                 <span class="pip"></span><span class="pip"></span>
             </span>
             <div>
-                <h1 class="brand-title">KOZEL</h1>
-                <p class="brand-subtitle">Classic Domino</p>
+                <h1 class="brand-title" data-i18n="brand.title">KOZEL</h1>
+                <p class="brand-subtitle" data-i18n="brand.subtitle">Classic Domino</p>
             </div>
         </div>
         <div class="topbar-meta">
-            <span id="ws-status-pill" class="pill pill-muted">Connecting...</span>
-            <button id="rules-open-btn" class="btn btn-ghost btn-sm" type="button">Rules</button>
+            <span id="ws-status-pill" class="pill pill-muted" data-i18n="ws.connecting">Connecting...</span>
+            <div class="lang-switch" role="group" aria-label="Language" data-i18n-aria-label="topbar.languageLabel">
+                <button type="button" class="lang-btn active" data-lang="en" title="English" aria-pressed="true">EN</button>
+                <button type="button" class="lang-btn" data-lang="uk" title="Українська" aria-pressed="false">УКР</button>
+            </div>
+            <button id="rules-open-btn" class="btn btn-ghost btn-sm" type="button" data-i18n="topbar.rules">Rules</button>
         </div>
     </header>
 
@@ -30,50 +34,50 @@
     <main id="screen-home" class="screen screen-home">
         <section id="resume-banner" class="card resume-card hidden">
             <div class="resume-info">
-                <strong>Active game found</strong>
-                <p id="resume-details">Resume your seat in room</p>
+                <strong data-i18n="resume.title">Active game found</strong>
+                <p id="resume-details" data-i18n="resume.detailsDefault">Resume your seat in room</p>
             </div>
             <div class="resume-actions">
-                <button id="resume-btn" class="btn btn-primary" type="button">Resume Seat</button>
-                <button id="dismiss-resume-btn" class="btn btn-ghost" type="button">Dismiss</button>
+                <button id="resume-btn" class="btn btn-primary" type="button" data-i18n="resume.button">Resume Seat</button>
+                <button id="dismiss-resume-btn" class="btn btn-ghost" type="button" data-i18n="resume.dismiss">Dismiss</button>
             </div>
         </section>
 
         <section class="hero-card card">
             <div class="hero-copy">
-                <span class="eyebrow">Private Multiplayer • 2–4 Players</span>
-                <h2>Play classic Kozel online with friends</h2>
-                <p>Standard 28-tile double-six set, authoritative server rules, private room codes, and instant reconnection.</p>
+                <span class="eyebrow" data-i18n="home.eyebrow">Private Multiplayer • 2–4 Players</span>
+                <h2 data-i18n="home.heading">Play classic Kozel online with friends</h2>
+                <p data-i18n="home.description">Standard 28-tile double-six set, authoritative server rules, private room codes, and instant reconnection.</p>
             </div>
 
             <div class="form-group nickname-group">
-                <label for="nickname-input">Your Nickname</label>
-                <input id="nickname-input" type="text" maxlength="20" autocomplete="nickname" placeholder="e.g. Sasha">
+                <label for="nickname-input" data-i18n="home.nicknameLabel">Your Nickname</label>
+                <input id="nickname-input" type="text" maxlength="20" autocomplete="nickname" placeholder="e.g. Sasha" data-i18n-placeholder="home.nicknamePlaceholder">
             </div>
 
             <div class="home-grid">
                 <div class="action-panel">
-                    <h3>Create Private Room</h3>
-                    <p class="panel-hint">Start a new table and share the code with up to 3 friends.</p>
+                    <h3 data-i18n="home.createTitle">Create Private Room</h3>
+                    <p class="panel-hint" data-i18n="home.createHint">Start a new table and share the code with up to 3 friends.</p>
                     <div class="form-group">
-                        <label>Table Capacity</label>
-                        <div class="segmented" role="radiogroup" aria-label="Max players">
-                            <button type="button" class="seg-btn" data-players="2">2 Players</button>
-                            <button type="button" class="seg-btn" data-players="3">3 Players</button>
-                            <button type="button" class="seg-btn active" data-players="4">4 Players</button>
+                        <label data-i18n="home.capacityLabel">Table Capacity</label>
+                        <div class="segmented" role="radiogroup" aria-label="Max players" data-i18n-aria-label="home.capacityAria">
+                            <button type="button" class="seg-btn" data-players="2" data-i18n="home.players2">2 Players</button>
+                            <button type="button" class="seg-btn" data-players="3" data-i18n="home.players3">3 Players</button>
+                            <button type="button" class="seg-btn active" data-players="4" data-i18n="home.players4">4 Players</button>
                         </div>
                     </div>
-                    <button id="create-room-btn" class="btn btn-primary btn-block" type="button">Create Room</button>
+                    <button id="create-room-btn" class="btn btn-primary btn-block" type="button" data-i18n="home.createBtn">Create Room</button>
                 </div>
 
                 <div class="action-panel">
-                    <h3>Join Existing Room</h3>
-                    <p class="panel-hint">Enter the 6-character room code shared by the host.</p>
+                    <h3 data-i18n="home.joinTitle">Join Existing Room</h3>
+                    <p class="panel-hint" data-i18n="home.joinHint">Enter the 6-character room code shared by the host.</p>
                     <div class="form-group">
-                        <label for="room-code-input">Room Code</label>
+                        <label for="room-code-input" data-i18n="home.roomCodeLabel">Room Code</label>
                         <input id="room-code-input" class="code-input" type="text" maxlength="10" autocomplete="off" placeholder="ABC123">
                     </div>
-                    <button id="join-room-btn" class="btn btn-secondary btn-block" type="button">Join Room</button>
+                    <button id="join-room-btn" class="btn btn-secondary btn-block" type="button" data-i18n="home.joinBtn">Join Room</button>
                 </div>
             </div>
         </section>
@@ -84,30 +88,30 @@
         <section class="card lobby-card">
             <div class="lobby-header">
                 <div>
-                    <span class="eyebrow">Private Room Lobby</span>
+                    <span class="eyebrow" data-i18n="lobby.eyebrow">Private Room Lobby</span>
                     <div class="room-code-row">
                         <span id="lobby-room-code" class="room-code-badge">------</span>
-                        <button id="copy-code-btn" class="btn btn-ghost btn-sm" type="button">Copy Code</button>
-                        <button id="copy-link-btn" class="btn btn-ghost btn-sm" type="button">Copy Invite Link</button>
+                        <button id="copy-code-btn" class="btn btn-ghost btn-sm" type="button" data-i18n="lobby.copyCode">Copy Code</button>
+                        <button id="copy-link-btn" class="btn btn-ghost btn-sm" type="button" data-i18n="lobby.copyLink">Copy Invite Link</button>
                     </div>
                 </div>
                 <div class="lobby-count-box">
                     <span id="lobby-seat-count" class="seat-count">0 / 4</span>
-                    <span class="seat-label">Players Seated</span>
+                    <span class="seat-label" data-i18n="lobby.playersSeated">Players Seated</span>
                 </div>
             </div>
 
             <div class="lobby-status-bar">
-                <span id="lobby-status-text">Waiting for players...</span>
+                <span id="lobby-status-text" data-i18n="lobby.waitingDefault">Waiting for players...</span>
             </div>
 
-            <ul id="lobby-players-list" class="lobby-players" aria-label="Players in room"></ul>
+            <ul id="lobby-players-list" class="lobby-players" aria-label="Players in room" data-i18n-aria-label="lobby.playersAria"></ul>
 
             <div class="lobby-actions">
-                <button id="leave-lobby-btn" class="btn btn-ghost" type="button">Leave Room</button>
+                <button id="leave-lobby-btn" class="btn btn-ghost" type="button" data-i18n="lobby.leaveRoom">Leave Room</button>
                 <div class="lobby-start-wrap">
-                    <span id="lobby-guest-hint" class="guest-hint hidden">Waiting for the host to start...</span>
-                    <button id="start-game-btn" class="btn btn-primary hidden" type="button">Start Game</button>
+                    <span id="lobby-guest-hint" class="guest-hint hidden" data-i18n="lobby.guestHint">Waiting for the host to start...</span>
+                    <button id="start-game-btn" class="btn btn-primary hidden" type="button" data-i18n="lobby.startGame">Start Game</button>
                 </div>
             </div>
         </section>
@@ -117,39 +121,39 @@
     <main id="screen-table" class="screen screen-table hidden">
         <div class="table-hud">
             <div class="hud-left">
-                <span class="hud-chip">Room <strong id="table-room-code">------</strong></span>
-                <span class="hud-chip">Boneyard <strong id="boneyard-count">0</strong></span>
-                <span class="hud-chip" id="target-score-chip">Goat at <strong id="goat-threshold-val">101</strong></span>
+                <span class="hud-chip"><span data-i18n="table.room">Room</span> <strong id="table-room-code">------</strong></span>
+                <span class="hud-chip"><span data-i18n="table.boneyard">Boneyard</span> <strong id="boneyard-count">0</strong></span>
+                <span class="hud-chip" id="target-score-chip"><span data-i18n="table.goatAt">Goat at</span> <strong id="goat-threshold-val">101</strong></span>
             </div>
             <div class="hud-right">
-                <button id="leave-table-btn" class="btn btn-ghost btn-sm" type="button">Leave</button>
+                <button id="leave-table-btn" class="btn btn-ghost btn-sm" type="button" data-i18n="table.leave">Leave</button>
             </div>
         </div>
 
-        <section id="opponents-row" class="opponents-row" aria-label="Opponents"></section>
+        <section id="opponents-row" class="opponents-row" aria-label="Opponents" data-i18n-aria-label="table.opponentsAria"></section>
 
         <div id="turn-banner" class="turn-banner">
-            <span id="turn-status-text">Waiting...</span>
+            <span id="turn-status-text" data-i18n="table.waiting">Waiting...</span>
         </div>
 
-        <section class="felt-table" aria-label="Domino chain">
+        <section class="felt-table" aria-label="Domino chain" data-i18n-aria-label="table.chainAria">
             <div class="chain-ends-bar">
                 <button id="drop-left-btn" class="end-drop-btn hidden" type="button">
-                    ← Play Left (<span id="left-end-badge">-</span>)
+                    <span data-i18n="table.playLeft">← Play Left</span> (<span id="left-end-badge">-</span>)
                 </button>
                 <div class="chain-readout" id="chain-readout">
-                    <span>Left: <strong id="left-end-text">—</strong></span>
+                    <span><span data-i18n="table.leftLabel">Left:</span> <strong id="left-end-text">—</strong></span>
                     <span>•</span>
-                    <span>Right: <strong id="right-end-text">—</strong></span>
+                    <span><span data-i18n="table.rightLabel">Right:</span> <strong id="right-end-text">—</strong></span>
                 </div>
                 <button id="drop-right-btn" class="end-drop-btn hidden" type="button">
-                    Play Right (<span id="right-end-badge">-</span>) →
+                    <span data-i18n="table.playRight">Play Right</span> (<span id="right-end-badge">-</span>) →
                 </button>
             </div>
 
             <div id="chain-scroll" class="chain-scroll">
                 <div id="chain-track" class="chain-track"></div>
-                <button id="drop-center-btn" class="center-drop-btn hidden" type="button">
+                <button id="drop-center-btn" class="center-drop-btn hidden" type="button" data-i18n="table.playOpenCenter">
                     Play Selected Tile to Open
                 </button>
             </div>
@@ -159,33 +163,33 @@
         <section id="round-summary-card" class="card round-summary-card hidden" aria-live="polite">
             <div class="round-summary-header">
                 <div>
-                    <span id="round-reason-badge" class="eyebrow">Round Complete</span>
-                    <h2 id="round-summary-title">Round Finished</h2>
+                    <span id="round-reason-badge" class="eyebrow" data-i18n="round.complete">Round Complete</span>
+                    <h2 id="round-summary-title" data-i18n="round.finished">Round Finished</h2>
                 </div>
                 <div class="round-summary-actions">
-                    <button id="next-round-btn" class="btn btn-primary hidden" type="button">Next Round</button>
-                    <span id="next-round-wait" class="guest-hint hidden">Waiting for host to start next round...</span>
+                    <button id="next-round-btn" class="btn btn-primary hidden" type="button" data-i18n="round.nextRound">Next Round</button>
+                    <span id="next-round-wait" class="guest-hint hidden" data-i18n="round.waitNextRoundDefault">Waiting for host to start next round...</span>
                 </div>
             </div>
             <div id="round-scoreboard" class="round-scoreboard"></div>
         </section>
 
         <!-- PLAYER HAND DOCK -->
-        <section class="hand-dock" aria-label="Your hand">
+        <section class="hand-dock" aria-label="Your hand" data-i18n-aria-label="hand.aria">
             <div class="hand-header">
                 <div class="self-meta">
-                    <span id="self-name" class="self-name">You</span>
-                    <span id="self-host-badge" class="badge badge-gold hidden">Host</span>
-                    <span id="self-goat-badge" class="badge badge-danger hidden">KOZEL</span>
-                    <span class="self-points">Score: <strong id="self-points-val">0</strong></span>
-                    <span class="self-count">Tiles: <strong id="self-hand-count">0</strong></span>
+                    <span id="self-name" class="self-name" data-i18n="hand.youDefault">You</span>
+                    <span id="self-host-badge" class="badge badge-gold hidden" data-i18n="badge.host">Host</span>
+                    <span id="self-goat-badge" class="badge badge-danger hidden" data-i18n="badge.kozel">KOZEL</span>
+                    <span class="self-points"><span data-i18n="hand.score">Score:</span> <strong id="self-points-val">0</strong></span>
+                    <span class="self-count"><span data-i18n="hand.tiles">Tiles:</span> <strong id="self-hand-count">0</strong></span>
                 </div>
                 <div class="hand-controls">
-                    <button id="place-open-btn" class="btn btn-primary btn-sm hidden" type="button">Place Opening Tile</button>
-                    <button id="place-left-btn" class="btn btn-primary btn-sm hidden" type="button">← Left</button>
-                    <button id="place-right-btn" class="btn btn-primary btn-sm hidden" type="button">Right →</button>
-                    <button id="draw-btn" class="btn btn-secondary btn-sm hidden" type="button">Draw Tile</button>
-                    <button id="pass-btn" class="btn btn-warning btn-sm hidden" type="button">Pass Turn</button>
+                    <button id="place-open-btn" class="btn btn-primary btn-sm hidden" type="button" data-i18n="hand.placeOpen">Place Opening Tile</button>
+                    <button id="place-left-btn" class="btn btn-primary btn-sm hidden" type="button" data-i18n="hand.placeLeft">← Left</button>
+                    <button id="place-right-btn" class="btn btn-primary btn-sm hidden" type="button" data-i18n="hand.placeRight">Right →</button>
+                    <button id="draw-btn" class="btn btn-secondary btn-sm hidden" type="button" data-i18n="hand.draw">Draw Tile</button>
+                    <button id="pass-btn" class="btn btn-warning btn-sm hidden" type="button" data-i18n="hand.pass">Pass Turn</button>
                 </div>
             </div>
             <div id="hand-tiles" class="hand-tiles"></div>
@@ -198,17 +202,17 @@
     <div class="modal-backdrop" id="rules-backdrop"></div>
     <div class="modal-card card">
         <div class="modal-header">
-            <h2 id="rules-title">Classic Kozel Rules</h2>
-            <button id="rules-close-btn" class="btn btn-ghost btn-sm" type="button">Close</button>
+            <h2 id="rules-title" data-i18n="rules.title">Classic Kozel Rules</h2>
+            <button id="rules-close-btn" class="btn btn-ghost btn-sm" type="button" data-i18n="rules.close">Close</button>
         </div>
         <div class="rules-body">
             <ul>
-                <li><strong>Deck:</strong> Standard 28-tile double-six domino set (0-0 to 6-6).</li>
-                <li><strong>Dealing:</strong> 2 or 3 players get 7 tiles each; 4 players get 5 tiles each. Remaining tiles stay in the boneyard.</li>
-                <li><strong>Opening:</strong> The player holding the highest double (or heaviest tile if no doubles were dealt) opens the round with that tile.</li>
-                <li><strong>Playing &amp; Drawing:</strong> Match either open end of the chain. If you have no legal move, draw from the boneyard until you find a playable tile or the boneyard empties.</li>
-                <li><strong>Passing &amp; Blocking:</strong> You may pass only when the boneyard is empty and you have no legal move. If no player can play and the boneyard is empty, the round is blocked; the lowest remaining pip total wins.</li>
-                <li><strong>Scoring:</strong> Non-winners record the pips remaining in their hand as penalty points. Ties score 0. Reaching 101 points makes that player the Kozel (Goat) and ends the match.</li>
+                <li><strong data-i18n="rules.deckTitle">Deck:</strong> <span data-i18n="rules.deckText">Standard 28-tile double-six domino set (0-0 to 6-6).</span></li>
+                <li><strong data-i18n="rules.dealingTitle">Dealing:</strong> <span data-i18n="rules.dealingText">2 or 3 players get 7 tiles each; 4 players get 5 tiles each. Remaining tiles stay in the boneyard.</span></li>
+                <li><strong data-i18n="rules.openingTitle">Opening:</strong> <span data-i18n="rules.openingText">The player holding the highest double (or heaviest tile if no doubles were dealt) opens the round with that tile.</span></li>
+                <li><strong data-i18n="rules.playingTitle">Playing &amp; Drawing:</strong> <span data-i18n="rules.playingText">Match either open end of the chain. If you have no legal move, draw from the boneyard until you find a playable tile or the boneyard empties.</span></li>
+                <li><strong data-i18n="rules.passingTitle">Passing &amp; Blocking:</strong> <span data-i18n="rules.passingText">You may pass only when the boneyard is empty and you have no legal move. If no player can play and the boneyard is empty, the round is blocked; the lowest remaining pip total wins.</span></li>
+                <li><strong data-i18n="rules.scoringTitle">Scoring:</strong> <span data-i18n="rules.scoringText">Non-winners record the pips remaining in their hand as penalty points. Ties score 0. Reaching 101 points makes that player the Kozel (Goat) and ends the match.</span></li>
             </ul>
         </div>
     </div>
