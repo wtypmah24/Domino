@@ -780,8 +780,8 @@ input[type="text"]:focus {
     overflow-x: hidden;
     overflow-y: auto;
     display: flex;
+    flex-direction: column;
     align-items: center;
-    justify-content: center;
     padding: 8px 4px;
     scrollbar-width: thin;
 }
@@ -799,8 +799,10 @@ input[type="text"]:focus {
 .chain-canvas {
     position: relative;
     width: 100%;
-    --board-long: 68px;
-    --board-short: 36px;
+    margin: auto 0;
+    flex-shrink: 0;
+    --board-long: 62px;
+    --board-short: 32px;
 }
 
 .chain-tile-slot {

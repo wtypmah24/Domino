@@ -67,31 +67,166 @@ export function renderMiniTile(tile) {
 
 export function getBoardTileMetrics(containerWidth) {
     if (containerWidth >= 760) {
-        return { L: 68, S: 36, gap: 4, rowGap: 10 };
+        return { L: 62, S: 32, gap: 4, vLegTiles: 2 };
     }
     if (containerWidth >= 480) {
-        return { L: 56, S: 30, gap: 3, rowGap: 9 };
+        return { L: 52, S: 28, gap: 3, vLegTiles: 2 };
     }
     if (containerWidth >= 320) {
-        return { L: 46, S: 25, gap: 3, rowGap: 8 };
+        return { L: 42, S: 22, gap: 3, vLegTiles: 2 };
     }
-    return { L: 40, S: 22, gap: 2, rowGap: 7 };
+    return { L: 36, S: 20, gap: 2, vLegTiles: 2 };
+}
+
+function tileVisualConfig(isDouble, dir, isLeftArm) {
+    if (dir === 'R') {
+        return {
+            orientation: isDouble ? 'v' : 'h',
+            reversed: !isDouble && isLeftArm,
+        };
+    }
+    if (dir === 'L') {
+        return {
+            orientation: isDouble ? 'v' : 'h',
+            reversed: !isDouble && !isLeftArm,
+        };
+    }
+    if (dir === 'D') {
+        return {
+            orientation: isDouble ? 'h' : 'v',
+            reversed: !isDouble && isLeftArm,
+        };
+    }
+    // dir === 'U'
+    return {
+        orientation: isDouble ? 'h' : 'v',
+        reversed: !isDouble && !isLeftArm,
+    };
+}
+
+function stepGeometry(prev, dir, w, h, S, gap) {
+    if (dir === 'R') {
+        let cy;
+        if (prev.dir === 'D') {
+            cy = prev.y + prev.h - Math.floor(S / 2);
+        } else if (prev.dir === 'U') {
+            cy = prev.y + Math.floor(S / 2);
+        } else {
+            cy = prev.y + Math.floor(prev.h / 2);
+        }
+        return {
+            x: prev.x + prev.w + gap,
+            y: cy - Math.floor(h / 2),
+        };
+    }
+    if (dir === 'L') {
+        let cy;
+        if (prev.dir === 'D') {
+            cy = prev.y + prev.h - Math.floor(S / 2);
+        } else if (prev.dir === 'U') {
+            cy = prev.y + Math.floor(S / 2);
+        } else {
+            cy = prev.y + Math.floor(prev.h / 2);
+        }
+        return {
+            x: prev.x - gap - w,
+            y: cy - Math.floor(h / 2),
+        };
+    }
+    if (dir === 'D') {
+        let cx;
+        if (prev.dir === 'R') {
+            cx = prev.x + prev.w - Math.floor(S / 2);
+        } else if (prev.dir === 'L') {
+            cx = prev.x + Math.floor(S / 2);
+        } else {
+            cx = prev.x + Math.floor(prev.w / 2);
+        }
+        return {
+            x: cx - Math.floor(w / 2),
+            y: prev.y + prev.h + gap,
+        };
+    }
+    // dir === 'U'
+    let cx;
+    if (prev.dir === 'R') {
+        cx = prev.x + prev.w - Math.floor(S / 2);
+    } else if (prev.dir === 'L') {
+        cx = prev.x + Math.floor(S / 2);
+    } else {
+        cx = prev.x + Math.floor(prev.w / 2);
+    }
+    return {
+        x: cx - Math.floor(w / 2),
+        y: prev.y - gap - h,
+    };
+}
+
+function advanceArmStep(state, tileW, tileH, isDouble, bounds, metrics) {
+    const { L, S, gap, vLegTiles } = metrics;
+    let { prev, dir, prevHorizDir, vRemaining, verticalTurnDir, countInHoriz } = state;
+
+    if (dir === 'R' || dir === 'L') {
+        const candidate = stepGeometry(prev, dir, tileW, tileH, S, gap);
+        const fits = dir === 'R'
+            ? (candidate.x + tileW <= bounds.maxX)
+            : (candidate.x >= bounds.minX);
+
+        if (!fits && (countInHoriz > 0 || prev.dir === 'ANCHOR')) {
+            prevHorizDir = dir;
+            dir = verticalTurnDir;
+            vRemaining = vLegTiles;
+            countInHoriz = 0;
+        }
+    }
+
+    const pos = stepGeometry(prev, dir, tileW, tileH, S, gap);
+    const placed = {
+        x: pos.x,
+        y: pos.y,
+        w: tileW,
+        h: tileH,
+        dir,
+        isDouble,
+    };
+
+    let nextDir = dir;
+    if (dir === 'D' || dir === 'U') {
+        vRemaining -= 1;
+        if (vRemaining <= 0) {
+            nextDir = prevHorizDir === 'R' ? 'L' : 'R';
+            countInHoriz = 0;
+        }
+    } else {
+        countInHoriz += 1;
+    }
+
+    return {
+        placed,
+        nextState: {
+            prev: placed,
+            dir: nextDir,
+            prevHorizDir,
+            vRemaining,
+            verticalTurnDir,
+            countInHoriz,
+        },
+    };
 }
 
 /**
- * Computes a serpentine (horizontal + 180-degree vertical bending) 2D layout for the domino chain
- * that never overflows containerWidth horizontally.
- * options.horizontalDir: 1 (start L->R) or -1 (start R->L)
- * options.verticalDir: 1 (turn downward) or -1 (turn upward)
- * options.offsetX: optional horizontal shift within available slack
+ * Bidirectional serpentine domino layout anchored on the opening tile.
+ * - Both open ends grow outward independently without rotating or reversing existing tiles.
+ * - When an arm reaches a horizontal boundary, it makes a 90-degree turn vertically,
+ *   grows vertically, and turns 90 degrees horizontally in the opposite direction.
+ * - Right arm turns downward ('D'); left arm turns upward ('U'), keeping arms disjoint.
  */
 export function computeBoardLayout(chain, containerWidth, options = {}) {
     const safeWidth = Math.max(240, Math.floor(containerWidth || 640));
-    const { L, S, gap, rowGap } = getBoardTileMetrics(safeWidth);
-    const dropLong = Math.max(34, Math.round(L * 0.72));
+    const metrics = getBoardTileMetrics(safeWidth);
+    const { L, S, gap } = metrics;
+    const dropLong = Math.max(32, Math.round(L * 0.72));
     const dropShort = S;
-    const horizontalDir = options.horizontalDir === -1 ? -1 : 1;
-    const verticalDir = options.verticalDir === -1 ? -1 : 1;
     const offsetX = Number.isFinite(options.offsetX) ? options.offsetX : 0;
 
     if (!chain || chain.length === 0) {
@@ -103,146 +238,175 @@ export function computeBoardLayout(chain, containerWidth, options = {}) {
             height: 0,
             L,
             S,
-            horizontalDir,
-            verticalDir,
+            anchorTileId: null,
         };
     }
 
-    const edgePad = 8;
-    const dropReserve = dropLong + gap;
-    const minRowX = edgePad + dropReserve;
-    const maxRowX = Math.max(minRowX + L + gap, safeWidth - edgePad - dropReserve);
-
-    let dir = horizontalDir; // 1 = left-to-right, -1 = right-to-left
-    let rowCenterY = Math.ceil(L / 2);
-    let rowMaxBottom = rowCenterY + Math.ceil(S / 2);
-    let rowMinTop = rowCenterY - Math.ceil(S / 2);
-    let cursorX = dir === 1 ? minRowX : maxRowX;
-    let countInRow = 0;
-    let lastWasBend = false;
-
-    const placed = [];
-
-    for (let i = 0; i < chain.length; i++) {
-        const tile = chain[i];
-        const tileW = tile.doublet ? S : L;
-        const tileH = tile.doublet ? L : S;
-
-        const fitsInRow = dir === 1
-            ? (cursorX + tileW <= maxRowX)
-            : (cursorX - tileW >= minRowX);
-
-        if (countInRow > 0 && !fitsInRow && !lastWasBend) {
-            // 180-degree serpentine bend (downward when verticalDir=1, upward when verticalDir=-1)
-            const prev = placed[placed.length - 1];
-            const bendX = dir === 1 ? (prev.x + prev.w - S) : prev.x;
-            const bendW = S;
-            const bendH = L;
-            const bendY = verticalDir === 1
-                ? (prev.y + prev.h + gap)
-                : (prev.y - gap - bendH);
-
-            placed.push({
-                tile,
-                x: bendX,
-                y: bendY,
-                w: bendW,
-                h: bendH,
-                orientation: 'v',
-                reversed: verticalDir === -1,
-            });
-
-            const nextDir = -dir;
-            if (verticalDir === 1) {
-                rowCenterY = Math.max(
-                    bendY + bendH - Math.ceil(S / 2),
-                    rowMaxBottom + rowGap + Math.ceil(L / 2)
-                );
-                rowMaxBottom = Math.max(bendY + bendH, rowCenterY + Math.ceil(S / 2));
-                rowMinTop = Math.min(bendY, rowCenterY - Math.ceil(S / 2));
-            } else {
-                rowCenterY = Math.min(
-                    bendY + Math.ceil(S / 2),
-                    rowMinTop - rowGap - Math.ceil(L / 2)
-                );
-                rowMinTop = Math.min(bendY, rowCenterY - Math.ceil(S / 2));
-                rowMaxBottom = Math.max(bendY + bendH, rowCenterY + Math.ceil(S / 2));
-            }
-
-            dir = nextDir;
-            cursorX = dir === 1 ? (bendX + bendW + gap) : (bendX - gap);
-            countInRow = 0;
-            lastWasBend = true;
-            continue;
-        }
-
-        const x = dir === 1 ? cursorX : (cursorX - tileW);
-        const y = rowCenterY - Math.floor(tileH / 2);
-
-        placed.push({
-            tile,
-            x,
-            y,
-            w: tileW,
-            h: tileH,
-            orientation: tile.doublet ? 'v' : 'h',
-            reversed: !tile.doublet && dir === -1,
-        });
-
-        rowMaxBottom = Math.max(rowMaxBottom, y + tileH);
-        rowMinTop = Math.min(rowMinTop, y);
-        cursorX = dir === 1 ? (x + tileW + gap) : (x - gap);
-        countInRow += 1;
-        lastWasBend = false;
+    let anchorIdx = -1;
+    if (options.anchorTileId !== null && options.anchorTileId !== undefined) {
+        anchorIdx = chain.findIndex((t) => t.tileId === options.anchorTileId);
+    }
+    if (anchorIdx === -1) {
+        anchorIdx = Math.floor((chain.length - 1) / 2);
     }
 
-    // Left open end drop zone (at chain[0])
-    const first = placed[0];
-    const firstCenterY = first.y + Math.floor(first.h / 2);
-    const leftDrop = {
-        x: horizontalDir === 1 ? (first.x - gap - dropLong) : (first.x + first.w + gap),
-        y: firstCenterY - Math.floor(dropShort / 2),
-        w: dropLong,
-        h: dropShort,
+    const edgePad = 8;
+    const doubleOverhang = Math.ceil((L - S) / 2);
+    const dropReserve = dropLong + gap + doubleOverhang;
+    const halfSpan = Math.max(L + gap, Math.floor(safeWidth / 2) - edgePad - dropReserve);
+    const bounds = { minX: -halfSpan, maxX: halfSpan };
+
+    const anchorTile = chain[anchorIdx];
+    const anchorW = anchorTile.doublet ? S : L;
+    const anchorH = anchorTile.doublet ? L : S;
+    const anchorPlaced = {
+        tile: anchorTile,
+        x: -Math.floor(anchorW / 2),
+        y: -Math.floor(anchorH / 2),
+        w: anchorW,
+        h: anchorH,
+        orientation: anchorTile.doublet ? 'v' : 'h',
+        reversed: false,
+        dir: 'ANCHOR',
     };
 
-    // Right open end drop zone (at chain[chain.length - 1])
-    const last = placed[placed.length - 1];
-    const rightCenterY = lastWasBend ? rowCenterY : (last.y + Math.floor(last.h / 2));
-    const rightDropX = dir === 1 ? cursorX : (cursorX - dropLong);
-    const rightDrop = {
-        x: rightDropX,
-        y: rightCenterY - Math.floor(dropShort / 2),
-        w: dropLong,
-        h: dropShort,
+    const placedByIndex = new Array(chain.length);
+    placedByIndex[anchorIdx] = anchorPlaced;
+
+    // RIGHT ARM: anchorIdx + 1 .. chain.length - 1 (R -> D -> L -> D -> R ...)
+    let rightState = {
+        prev: anchorPlaced,
+        dir: 'R',
+        prevHorizDir: 'R',
+        vRemaining: 0,
+        verticalTurnDir: 'D',
+        countInHoriz: 0,
     };
 
-    // Center the laid-out chain horizontally (plus user offsetX) while keeping tiles & drop zones inside [edgePad, safeWidth - edgePad]
-    let minTileX = Infinity;
-    let maxTileX = -Infinity;
-    let minY = Infinity;
-    let maxY = -Infinity;
+    for (let i = anchorIdx + 1; i < chain.length; i++) {
+        const tile = chain[i];
+        // Check if turn is triggered before deciding visual orientation
+        const prelimCfg = tileVisualConfig(tile.doublet, rightState.dir, false);
+        const prelimW = prelimCfg.orientation === 'v' ? S : L;
+        const prelimH = prelimCfg.orientation === 'v' ? L : S;
 
-    for (const p of placed) {
-        if (p.x < minTileX) minTileX = p.x;
-        if (p.x + p.w > maxTileX) maxTileX = p.x + p.w;
+        let stepDir = rightState.dir;
+        if (stepDir === 'R' || stepDir === 'L') {
+            const candidate = stepGeometry(rightState.prev, stepDir, prelimW, prelimH, S, gap);
+            const fits = stepDir === 'R'
+                ? (candidate.x + prelimW <= bounds.maxX)
+                : (candidate.x >= bounds.minX);
+            if (!fits && (rightState.countInHoriz > 0 || rightState.prev.dir === 'ANCHOR')) {
+                stepDir = rightState.verticalTurnDir;
+            }
+        }
+
+        const cfg = tileVisualConfig(tile.doublet, stepDir, false);
+        const w = cfg.orientation === 'v' ? S : L;
+        const h = cfg.orientation === 'v' ? L : S;
+        const res = advanceArmStep(rightState, w, h, tile.doublet, bounds, metrics);
+        rightState = res.nextState;
+
+        placedByIndex[i] = {
+            tile,
+            x: res.placed.x,
+            y: res.placed.y,
+            w: res.placed.w,
+            h: res.placed.h,
+            orientation: cfg.orientation,
+            reversed: cfg.reversed,
+            dir: res.placed.dir,
+        };
+    }
+
+    // LEFT ARM: anchorIdx - 1 .. 0 (L -> U -> R -> U -> L ...)
+    let leftState = {
+        prev: anchorPlaced,
+        dir: 'L',
+        prevHorizDir: 'L',
+        vRemaining: 0,
+        verticalTurnDir: 'U',
+        countInHoriz: 0,
+    };
+
+    for (let i = anchorIdx - 1; i >= 0; i--) {
+        const tile = chain[i];
+        const prelimCfg = tileVisualConfig(tile.doublet, leftState.dir, true);
+        const prelimW = prelimCfg.orientation === 'v' ? S : L;
+        const prelimH = prelimCfg.orientation === 'v' ? L : S;
+
+        let stepDir = leftState.dir;
+        if (stepDir === 'R' || stepDir === 'L') {
+            const candidate = stepGeometry(leftState.prev, stepDir, prelimW, prelimH, S, gap);
+            const fits = stepDir === 'R'
+                ? (candidate.x + prelimW <= bounds.maxX)
+                : (candidate.x >= bounds.minX);
+            if (!fits && (leftState.countInHoriz > 0 || leftState.prev.dir === 'ANCHOR')) {
+                stepDir = leftState.verticalTurnDir;
+            }
+        }
+
+        const cfg = tileVisualConfig(tile.doublet, stepDir, true);
+        const w = cfg.orientation === 'v' ? S : L;
+        const h = cfg.orientation === 'v' ? L : S;
+        const res = advanceArmStep(leftState, w, h, tile.doublet, bounds, metrics);
+        leftState = res.nextState;
+
+        placedByIndex[i] = {
+            tile,
+            x: res.placed.x,
+            y: res.placed.y,
+            w: res.placed.w,
+            h: res.placed.h,
+            orientation: cfg.orientation,
+            reversed: cfg.reversed,
+            dir: res.placed.dir,
+        };
+    }
+
+    // Drop zones placed at the exact next-tile growth position for each open end
+    const computeArmDrop = (armState) => {
+        let dropDir = armState.dir;
+        if (dropDir === 'R' || dropDir === 'L') {
+            const fullCheck = stepGeometry(armState.prev, dropDir, L, S, S, gap);
+            const fitsFull = dropDir === 'R'
+                ? (fullCheck.x + L <= bounds.maxX)
+                : (fullCheck.x >= bounds.minX);
+            if (!fitsFull && (armState.countInHoriz > 0 || armState.prev.dir === 'ANCHOR')) {
+                dropDir = armState.verticalTurnDir;
+            }
+        }
+        const isVert = dropDir === 'U' || dropDir === 'D';
+        const dw = isVert ? dropShort : dropLong;
+        const dh = isVert ? dropLong : dropShort;
+        const pos = stepGeometry(armState.prev, dropDir, dw, dh, S, gap);
+        return { x: pos.x, y: pos.y, w: dw, h: dh, dir: dropDir };
+    };
+
+    const leftDrop = computeArmDrop(leftState);
+    const rightDrop = computeArmDrop(rightState);
+
+    // Shift to screen coordinates: keep anchor centered by default, allow clamped horizontal offset,
+    // and ensure zero horizontal overflow across all tiles + drop zones.
+    let minAllX = Math.min(leftDrop.x, rightDrop.x);
+    let maxAllX = Math.max(leftDrop.x + leftDrop.w, rightDrop.x + rightDrop.w);
+    let minY = Math.min(leftDrop.y, rightDrop.y);
+    let maxY = Math.max(leftDrop.y + leftDrop.h, rightDrop.y + rightDrop.h);
+
+    for (const p of placedByIndex) {
+        if (p.x < minAllX) minAllX = p.x;
+        if (p.x + p.w > maxAllX) maxAllX = p.x + p.w;
         if (p.y < minY) minY = p.y;
         if (p.y + p.h > maxY) maxY = p.y + p.h;
     }
 
-    minY = Math.min(minY, leftDrop.y, rightDrop.y);
-    maxY = Math.max(maxY, leftDrop.y + leftDrop.h, rightDrop.y + rightDrop.h);
-
-    const minAllX = Math.min(minTileX, leftDrop.x, rightDrop.x);
-    const maxAllX = Math.max(maxTileX, leftDrop.x + leftDrop.w, rightDrop.x + rightDrop.w);
-
-    let shiftX = Math.round((safeWidth - (maxTileX - minTileX)) / 2) - minTileX + Math.round(offsetX);
+    let shiftX = Math.floor(safeWidth / 2) + Math.round(offsetX);
     shiftX = Math.max(shiftX, edgePad - minAllX);
     shiftX = Math.min(shiftX, safeWidth - edgePad - maxAllX);
 
-    const shiftY = 6 - minY;
+    const shiftY = 8 - minY;
 
-    for (const p of placed) {
+    for (const p of placedByIndex) {
         p.x += shiftX;
         p.y += shiftY;
     }
@@ -252,14 +416,13 @@ export function computeBoardLayout(chain, containerWidth, options = {}) {
     rightDrop.y += shiftY;
 
     return {
-        tiles: placed,
+        tiles: placedByIndex,
         leftDrop,
         rightDrop,
         width: safeWidth,
-        height: (maxY - minY) + 12,
+        height: (maxY - minY) + 16,
         L,
         S,
-        horizontalDir,
-        verticalDir,
+        anchorTileId: anchorTile.tileId,
     };
 }
