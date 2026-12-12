@@ -690,7 +690,7 @@ els.copyCodeBtn.addEventListener('click', async () => {
 els.copyLinkBtn.addEventListener('click', async () => {
     const code = appState.game?.roomCode;
     if (!code) return;
-    const invite = `${window.location.origin}/?room=${encodeURIComponent(code)}`;
+    const invite = `${window.location.origin}/domino/?room=${encodeURIComponent(code)}`;
     try {
         await navigator.clipboard.writeText(invite);
         showToast(t('toast.copiedLink'));
