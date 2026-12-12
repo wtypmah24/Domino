@@ -122,7 +122,7 @@
         <div class="table-hud">
             <div class="hud-left">
                 <span class="hud-chip"><span data-i18n="table.room">Room</span> <strong id="table-room-code">------</strong></span>
-                <span class="hud-chip"><span data-i18n="table.boneyard">Boneyard</span> <strong id="boneyard-count">0</strong></span>
+                <span class="hud-chip hud-boneyard"><span data-i18n="table.boneyard">Boneyard</span> <strong id="boneyard-count">0</strong></span>
                 <span class="hud-chip" id="target-score-chip"><span data-i18n="table.goatAt">Goat at</span> <strong id="goat-threshold-val">101</strong></span>
             </div>
             <div class="hud-right">
@@ -132,30 +132,24 @@
 
         <section id="opponents-row" class="opponents-row" aria-label="Opponents" data-i18n-aria-label="table.opponentsAria"></section>
 
-        <div id="turn-banner" class="turn-banner">
-            <span id="turn-status-text" data-i18n="table.waiting">Waiting...</span>
-        </div>
-
-        <section class="felt-table" aria-label="Domino chain" data-i18n-aria-label="table.chainAria">
-            <div class="chain-ends-bar">
-                <button id="drop-left-btn" class="end-drop-btn hidden" type="button">
-                    <span data-i18n="table.playLeft">← Play Left</span> (<span id="left-end-badge">-</span>)
-                </button>
+        <section class="felt-table" id="felt-table" aria-label="Domino chain" data-i18n-aria-label="table.chainAria">
+            <div class="board-bar">
+                <div id="turn-banner" class="turn-banner">
+                    <span id="turn-status-text" data-i18n="table.waiting">Waiting...</span>
+                </div>
                 <div class="chain-readout" id="chain-readout">
                     <span><span data-i18n="table.leftLabel">Left:</span> <strong id="left-end-text">—</strong></span>
-                    <span>•</span>
+                    <span class="readout-sep" aria-hidden="true">•</span>
                     <span><span data-i18n="table.rightLabel">Right:</span> <strong id="right-end-text">—</strong></span>
                 </div>
-                <button id="drop-right-btn" class="end-drop-btn hidden" type="button">
-                    <span data-i18n="table.playRight">Play Right</span> (<span id="right-end-badge">-</span>) →
-                </button>
             </div>
 
-            <div id="chain-scroll" class="chain-scroll">
-                <div id="chain-track" class="chain-track"></div>
+            <div id="chain-scroll" class="chain-viewport">
+                <div id="chain-track" class="chain-canvas"></div>
                 <button id="drop-center-btn" class="center-drop-btn hidden" type="button" data-i18n="table.playOpenCenter">
-                    Play Selected Tile to Open
+                    Drop or tap to open
                 </button>
+                <p id="board-empty-hint" class="board-empty-hint hidden" data-i18n="table.emptyWait">Waiting for the opening tile...</p>
             </div>
         </section>
 
@@ -181,13 +175,11 @@
                     <span id="self-name" class="self-name" data-i18n="hand.youDefault">You</span>
                     <span id="self-host-badge" class="badge badge-gold hidden" data-i18n="badge.host">Host</span>
                     <span id="self-goat-badge" class="badge badge-danger hidden" data-i18n="badge.kozel">KOZEL</span>
-                    <span class="self-points"><span data-i18n="hand.score">Score:</span> <strong id="self-points-val">0</strong></span>
-                    <span class="self-count"><span data-i18n="hand.tiles">Tiles:</span> <strong id="self-hand-count">0</strong></span>
+                    <span class="self-stat"><span data-i18n="hand.score">Score:</span> <strong id="self-points-val">0</strong></span>
+                    <span class="self-stat"><span data-i18n="hand.tiles">Tiles:</span> <strong id="self-hand-count">0</strong></span>
                 </div>
                 <div class="hand-controls">
-                    <button id="place-open-btn" class="btn btn-primary btn-sm hidden" type="button" data-i18n="hand.placeOpen">Place Opening Tile</button>
-                    <button id="place-left-btn" class="btn btn-primary btn-sm hidden" type="button" data-i18n="hand.placeLeft">← Left</button>
-                    <button id="place-right-btn" class="btn btn-primary btn-sm hidden" type="button" data-i18n="hand.placeRight">Right →</button>
+                    <span id="hand-action-hint" class="hand-hint hidden"></span>
                     <button id="draw-btn" class="btn btn-secondary btn-sm hidden" type="button" data-i18n="hand.draw">Draw Tile</button>
                     <button id="pass-btn" class="btn btn-warning btn-sm hidden" type="button" data-i18n="hand.pass">Pass Turn</button>
                 </div>

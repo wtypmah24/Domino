@@ -7,11 +7,17 @@ import {
     t,
     translateServerError,
 } from './i18n.js';
-import { renderChainTile, renderHandTile, renderMiniTile } from './tiles.js';
+import {
+    computeBoardLayout,
+    renderBoardTile,
+    renderHandTile,
+    renderMiniTile,
+} from './tiles.js';
 import { DominoSocket } from './ws.js';
 
 const SESSION_KEY = 'kozel_active_session';
 const NICKNAME_KEY = 'kozel_nickname';
+const DRAG_THRESHOLD_PX = 8;
 
 const els = {
     wsPill: document.getElementById('ws-status-pill'),
@@ -51,15 +57,13 @@ const els = {
     turnBanner: document.getElementById('turn-banner'),
     turnStatusText: document.getElementById('turn-status-text'),
 
-    dropLeftBtn: document.getElementById('drop-left-btn'),
-    leftEndBadge: document.getElementById('left-end-badge'),
-    dropRightBtn: document.getElementById('drop-right-btn'),
-    rightEndBadge: document.getElementById('right-end-badge'),
+    feltTable: document.getElementById('felt-table'),
     leftEndText: document.getElementById('left-end-text'),
     rightEndText: document.getElementById('right-end-text'),
     chainScroll: document.getElementById('chain-scroll'),
     chainTrack: document.getElementById('chain-track'),
     dropCenterBtn: document.getElementById('drop-center-btn'),
+    boardEmptyHint: document.getElementById('board-empty-hint'),
 
     roundSummaryCard: document.getElementById('round-summary-card'),
     roundReasonBadge: document.getElementById('round-reason-badge'),
@@ -74,9 +78,7 @@ const els = {
     selfPointsVal: document.getElementById('self-points-val'),
     selfHandCount: document.getElementById('self-hand-count'),
 
-    placeOpenBtn: document.getElementById('place-open-btn'),
-    placeLeftBtn: document.getElementById('place-left-btn'),
-    placeRightBtn: document.getElementById('place-right-btn'),
+    handActionHint: document.getElementById('hand-action-hint'),
     drawBtn: document.getElementById('draw-btn'),
     passBtn: document.getElementById('pass-btn'),
     handTiles: document.getElementById('hand-tiles'),
@@ -92,11 +94,29 @@ const appState = {
     wsStatus: 'connecting',
     game: null,
     selectedTileId: null,
+    draggingTileId: null,
     lastChainLength: 0,
     lastChainLeftId: null,
     lastChainRightId: null,
     autoReconnecting: false,
 };
+
+// Render caches to avoid unnecessary DOM rebuilding
+const renderCache = {
+    opponentsKey: null,
+    handKey: null,
+    handButtonsById: new Map(),
+    boardTilesById: new Map(),
+    lastBoardWidth: 0,
+    lastChainKey: null,
+    lastLayout: null,
+    leftDropEl: null,
+    rightDropEl: null,
+    movesByTile: new Map(),
+};
+
+let activeDrag = null;
+let suppressClickUntil = 0;
 
 function loadSavedSession() {
     try {
@@ -155,6 +175,8 @@ function applyLanguage() {
     });
     applyStaticTranslations();
     renderWsStatus();
+    renderCache.opponentsKey = null;
+    renderCache.handKey = null;
     render();
 }
 
@@ -193,9 +215,11 @@ const socket = new DominoSocket({
         appState.autoReconnecting = false;
 
         if (event.type === 'PLAYER_LEFT' && !event.state) {
+            cancelActiveDrag();
             clearSavedSession();
             appState.game = null;
             appState.selectedTileId = null;
+            resetTableCaches();
             render();
             showToast(t('toast.leftRoom'));
             return;
@@ -221,7 +245,6 @@ const socket = new DominoSocket({
 
         if (event.state) {
             appState.game = event.state;
-            // Clear tile selection if selected tile is no longer in hand or no longer playable
             if (appState.selectedTileId !== null) {
                 const stillPlayable = (event.state.actions?.moves || [])
                     .some((m) => m.tileId === appState.selectedTileId);
@@ -229,10 +252,39 @@ const socket = new DominoSocket({
                     appState.selectedTileId = null;
                 }
             }
+            if (appState.draggingTileId !== null) {
+                const stillDraggable = (event.state.actions?.moves || [])
+                    .some((m) => m.tileId === appState.draggingTileId);
+                if (!stillDraggable) {
+                    cancelActiveDrag();
+                }
+            }
             render();
         }
     },
 });
+
+function resetTableCaches() {
+    renderCache.opponentsKey = null;
+    renderCache.handKey = null;
+    renderCache.handButtonsById.clear();
+    renderCache.boardTilesById.clear();
+    renderCache.lastBoardWidth = 0;
+    renderCache.lastChainKey = null;
+    renderCache.lastLayout = null;
+    renderCache.movesByTile.clear();
+    if (renderCache.leftDropEl) {
+        renderCache.leftDropEl.remove();
+        renderCache.leftDropEl = null;
+    }
+    if (renderCache.rightDropEl) {
+        renderCache.rightDropEl.remove();
+        renderCache.rightDropEl = null;
+    }
+    els.chainTrack.innerHTML = '';
+    els.opponentsRow.innerHTML = '';
+    els.handTiles.innerHTML = '';
+}
 
 function findPlayerName(game, playerId) {
     const found = (game.players || []).find((p) => p.playerId === playerId);
@@ -339,21 +391,41 @@ function renderLobby(game) {
     }
 }
 
-function renderTable(game) {
-    els.tableRoomCode.textContent = game.roomCode;
-    els.boneyardCount.textContent = String(game.boneyardCount);
-    els.goatThresholdVal.textContent = String(game.goatThreshold);
+function formatOpponentTileWord(count) {
+    const lang = getLang();
+    if (lang === 'uk') {
+        const abs = Math.abs(count);
+        const mod10 = abs % 10;
+        const mod100 = abs % 100;
+        if (mod10 === 1 && mod100 !== 11) return 'кістка';
+        if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return 'кістки';
+        return 'кісток';
+    }
+    return count === 1 ? t('opponent.tileSingular') : t('opponent.tilesLabel');
+}
 
-    const self = game.players.find((p) => p.playerId === game.yourPlayerId);
-    const opponents = game.players.filter((p) => p.playerId !== game.yourPlayerId);
-    const goatSet = new Set(game.goatPlayerIds || []);
+function renderOpponents(game, opponents, goatSet) {
+    const lang = getLang();
+    const key = [
+        lang,
+        game.phase,
+        game.currentPlayerId || '',
+        opponents.map((opp) => `${opp.playerId}:${opp.nickname}:${opp.handSize}:${opp.matchPoints}:${opp.connected}:${opp.abandoned}:${goatSet.has(opp.playerId)}`).join('|'),
+    ].join('::');
 
-    // Opponents
+    if (renderCache.opponentsKey === key) {
+        return;
+    }
+    renderCache.opponentsKey = key;
+
+    els.opponentsRow.dataset.count = String(opponents.length);
     els.opponentsRow.innerHTML = '';
+
     for (const opp of opponents) {
         const card = document.createElement('article');
         const isCurrent = game.phase === 'PLAYING' && game.currentPlayerId === opp.playerId;
         card.className = `opponent-card${isCurrent ? ' active-turn' : ''}${opp.abandoned ? ' abandoned' : ''}`;
+        card.dataset.playerId = opp.playerId;
 
         const top = document.createElement('div');
         top.className = 'opponent-top';
@@ -385,17 +457,308 @@ function renderTable(game) {
         const stats = document.createElement('div');
         stats.className = 'opponent-stats';
 
-        const tilesCount = document.createElement('span');
-        tilesCount.textContent = t('opponent.tiles', { count: opp.handSize });
+        const counter = document.createElement('div');
+        counter.className = `opponent-tile-counter${opp.handSize === 1 && game.phase === 'PLAYING' ? ' low-tiles' : ''}`;
+        counter.setAttribute('aria-label', t('opponent.tiles', { count: opp.handSize }));
+
+        const miniBacks = document.createElement('span');
+        miniBacks.className = 'opp-mini-backs';
+        miniBacks.setAttribute('aria-hidden', 'true');
+        const shownBacks = Math.min(opp.handSize, 6);
+        for (let i = 0; i < shownBacks; i++) {
+            const pipBack = document.createElement('span');
+            pipBack.className = 'opp-mini-back';
+            miniBacks.appendChild(pipBack);
+        }
+        counter.appendChild(miniBacks);
+
+        const countVal = document.createElement('strong');
+        countVal.className = 'opp-tile-count-val';
+        countVal.textContent = String(opp.handSize);
+        counter.appendChild(countVal);
+
+        const countLabel = document.createElement('span');
+        countLabel.className = 'opp-tile-count-label';
+        countLabel.textContent = formatOpponentTileWord(opp.handSize);
+        counter.appendChild(countLabel);
+
         const pts = document.createElement('span');
+        pts.className = 'opponent-score';
         pts.textContent = t('opponent.score', { points: opp.matchPoints });
-        stats.appendChild(tilesCount);
+
+        stats.appendChild(counter);
         stats.appendChild(pts);
 
         card.appendChild(top);
         card.appendChild(stats);
         els.opponentsRow.appendChild(card);
     }
+}
+
+function getBoardViewportWidth() {
+    const w = els.chainScroll.clientWidth;
+    if (w > 0) {
+        return Math.max(240, w - 8);
+    }
+    const tableW = els.feltTable.clientWidth;
+    if (tableW > 0) {
+        return Math.max(240, tableW - 36);
+    }
+    return 640;
+}
+
+function ensureBoardDropButtons() {
+    if (!renderCache.leftDropEl) {
+        const leftBtn = document.createElement('button');
+        leftBtn.type = 'button';
+        leftBtn.id = 'drop-left-zone';
+        leftBtn.className = 'board-drop-zone hidden';
+        leftBtn.dataset.end = 'LEFT';
+        leftBtn.addEventListener('click', () => playSelected('LEFT'));
+        renderCache.leftDropEl = leftBtn;
+    }
+    if (!renderCache.rightDropEl) {
+        const rightBtn = document.createElement('button');
+        rightBtn.type = 'button';
+        rightBtn.id = 'drop-right-zone';
+        rightBtn.className = 'board-drop-zone hidden';
+        rightBtn.dataset.end = 'RIGHT';
+        rightBtn.addEventListener('click', () => playSelected('RIGHT'));
+        renderCache.rightDropEl = rightBtn;
+    }
+    if (renderCache.leftDropEl.parentElement !== els.chainTrack) {
+        els.chainTrack.appendChild(renderCache.leftDropEl);
+    }
+    if (renderCache.rightDropEl.parentElement !== els.chainTrack) {
+        els.chainTrack.appendChild(renderCache.rightDropEl);
+    }
+}
+
+function renderBoardChain(game, forceRelayout = false) {
+    const chain = game.chain || [];
+    const boardWidth = getBoardViewportWidth();
+    const chainKey = chain.map((t) => `${t.tileId}:${t.leftValue}:${t.rightValue}`).join('|');
+
+    if (!forceRelayout && renderCache.lastChainKey === chainKey && Math.abs(renderCache.lastBoardWidth - boardWidth) < 2) {
+        return;
+    }
+
+    const firstId = chain.length > 0 ? chain[0].tileId : null;
+    const lastId = chain.length > 0 ? chain[chain.length - 1].tileId : null;
+    const grewLeft = chain.length > appState.lastChainLength && firstId !== appState.lastChainLeftId;
+    const grewRight = chain.length > appState.lastChainLength && lastId !== appState.lastChainRightId;
+
+    const layout = computeBoardLayout(chain, boardWidth);
+    renderCache.lastChainKey = chainKey;
+    renderCache.lastBoardWidth = boardWidth;
+    renderCache.lastLayout = layout;
+
+    els.chainTrack.style.setProperty('--board-long', `${layout.L}px`);
+    els.chainTrack.style.setProperty('--board-short', `${layout.S}px`);
+    els.chainTrack.style.height = `${layout.height}px`;
+    els.chainTrack.classList.toggle('hidden', chain.length === 0);
+
+    const activeTileIds = new Set();
+    for (let i = 0; i < layout.tiles.length; i++) {
+        const item = layout.tiles[i];
+        const placed = item.tile;
+        activeTileIds.add(placed.tileId);
+
+        const shouldAnimate = (i === 0 && grewLeft)
+            || (i === layout.tiles.length - 1 && grewRight)
+            || (layout.tiles.length === 1 && appState.lastChainLength === 0);
+
+        const orientSig = `${placed.leftValue}:${placed.rightValue}:${item.orientation}:${item.reversed}`;
+        let cached = renderCache.boardTilesById.get(placed.tileId);
+
+        if (!cached || cached.orientSig !== orientSig) {
+            if (cached) {
+                cached.slot.remove();
+            }
+            const slot = document.createElement('div');
+            slot.className = 'chain-tile-slot';
+            slot.dataset.tileId = String(placed.tileId);
+            const tileEl = renderBoardTile(placed, item.orientation, item.reversed, shouldAnimate);
+            slot.appendChild(tileEl);
+            els.chainTrack.appendChild(slot);
+            cached = { slot, orientSig };
+            renderCache.boardTilesById.set(placed.tileId, cached);
+        }
+
+        cached.slot.style.left = `${item.x}px`;
+        cached.slot.style.top = `${item.y}px`;
+        cached.slot.style.width = `${item.w}px`;
+        cached.slot.style.height = `${item.h}px`;
+    }
+
+    for (const [tileId, cached] of renderCache.boardTilesById.entries()) {
+        if (!activeTileIds.has(tileId)) {
+            cached.slot.remove();
+            renderCache.boardTilesById.delete(tileId);
+        }
+    }
+
+    ensureBoardDropButtons();
+
+    if (layout.leftDrop) {
+        renderCache.leftDropEl.style.left = `${layout.leftDrop.x}px`;
+        renderCache.leftDropEl.style.top = `${layout.leftDrop.y}px`;
+        renderCache.leftDropEl.style.width = `${layout.leftDrop.w}px`;
+        renderCache.leftDropEl.style.height = `${layout.leftDrop.h}px`;
+    }
+    if (layout.rightDrop) {
+        renderCache.rightDropEl.style.left = `${layout.rightDrop.x}px`;
+        renderCache.rightDropEl.style.top = `${layout.rightDrop.y}px`;
+        renderCache.rightDropEl.style.width = `${layout.rightDrop.w}px`;
+        renderCache.rightDropEl.style.height = `${layout.rightDrop.h}px`;
+    }
+
+    appState.lastChainLength = chain.length;
+    appState.lastChainLeftId = firstId;
+    appState.lastChainRightId = lastId;
+}
+
+function getActiveBoardTileId() {
+    if (appState.draggingTileId !== null) {
+        return appState.draggingTileId;
+    }
+    return appState.selectedTileId;
+}
+
+function updateDropZones(game) {
+    const chain = game.chain || [];
+    const activeTileId = getActiveBoardTileId();
+    const activeMoves = activeTileId !== null ? renderCache.movesByTile.get(activeTileId) : null;
+
+    const allMoves = game.actions?.moves || [];
+    const singleOpeningAvailable = chain.length === 0 && game.yourTurn && allMoves.length === 1;
+
+    const showOpenDrop = Boolean(
+        chain.length === 0
+        && game.yourTurn
+        && ((activeMoves && activeMoves.has('OPEN')) || singleOpeningAvailable)
+    );
+    const showLeftDrop = Boolean(chain.length > 0 && game.yourTurn && activeMoves && activeMoves.has('LEFT'));
+    const showRightDrop = Boolean(chain.length > 0 && game.yourTurn && activeMoves && activeMoves.has('RIGHT'));
+
+    els.dropCenterBtn.classList.toggle('hidden', !showOpenDrop);
+    els.boardEmptyHint.classList.toggle('hidden', chain.length > 0 || showOpenDrop || game.phase !== 'PLAYING');
+
+    ensureBoardDropButtons();
+    renderCache.leftDropEl.classList.toggle('hidden', !showLeftDrop);
+    renderCache.rightDropEl.classList.toggle('hidden', !showRightDrop);
+
+    if (showLeftDrop && game.leftEnd !== null && game.leftEnd !== undefined) {
+        renderCache.leftDropEl.textContent = String(game.leftEnd);
+        renderCache.leftDropEl.setAttribute('aria-label', t('table.dropLeft', { value: game.leftEnd }));
+    }
+    if (showRightDrop && game.rightEnd !== null && game.rightEnd !== undefined) {
+        renderCache.rightDropEl.textContent = String(game.rightEnd);
+        renderCache.rightDropEl.setAttribute('aria-label', t('table.dropRight', { value: game.rightEnd }));
+    }
+}
+
+function updateHandHint(game, movesByTile) {
+    if (!game.yourTurn || game.turnPaused || game.phase !== 'PLAYING') {
+        els.handActionHint.classList.add('hidden');
+        return;
+    }
+    const chain = game.chain || [];
+    const moves = game.actions?.moves || [];
+    let hintText = '';
+
+    if (moves.length === 0) {
+        if (game.actions?.canDraw) {
+            hintText = t('hand.hintDraw');
+        } else if (game.actions?.canPass) {
+            hintText = t('hand.hintPass');
+        }
+    } else if (chain.length === 0) {
+        hintText = t('hand.hintOpen');
+    } else if (appState.selectedTileId !== null) {
+        const selectedMoves = movesByTile.get(appState.selectedTileId);
+        if (selectedMoves && selectedMoves.size > 1) {
+            hintText = t('hand.hintChooseEnd');
+        } else {
+            hintText = t('hand.hintPlay');
+        }
+    } else {
+        hintText = t('hand.hintPlay');
+    }
+
+    if (hintText) {
+        els.handActionHint.textContent = hintText;
+        els.handActionHint.classList.remove('hidden');
+    } else {
+        els.handActionHint.classList.add('hidden');
+    }
+}
+
+function updateHandClasses() {
+    for (const [tileId, btn] of renderCache.handButtonsById.entries()) {
+        btn.classList.toggle('selected', appState.selectedTileId === tileId);
+        btn.classList.toggle('is-dragging', appState.draggingTileId === tileId);
+    }
+}
+
+function renderHand(game, hand, movesByTile) {
+    const lang = getLang();
+    const handKey = [
+        lang,
+        game.yourTurn,
+        hand.map((tile) => {
+            const m = movesByTile.get(tile.id);
+            const mStr = m ? Array.from(m).sort().join(',') : '';
+            return `${tile.id}:${tile.a}-${tile.b}:${mStr}`;
+        }).join('|'),
+    ].join('::');
+
+    if (renderCache.handKey === handKey) {
+        updateHandClasses();
+        return;
+    }
+    renderCache.handKey = handKey;
+    renderCache.handButtonsById.clear();
+    els.handTiles.innerHTML = '';
+
+    for (const tile of hand) {
+        const tileMoves = movesByTile.get(tile.id);
+        const isPlayable = Boolean(game.yourTurn && tileMoves && tileMoves.size > 0);
+        const isSelected = appState.selectedTileId === tile.id;
+        const isDragging = appState.draggingTileId === tile.id;
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `hand-tile-btn${isPlayable ? ' playable' : ''}${isSelected ? ' selected' : ''}${isDragging ? ' is-dragging' : ''}${game.yourTurn && !isPlayable ? ' unplayable' : ''}`;
+        btn.disabled = !isPlayable;
+        btn.dataset.tileId = String(tile.id);
+        btn.appendChild(renderHandTile(tile));
+
+        if (isPlayable) {
+            btn.addEventListener('click', () => {
+                if (Date.now() < suppressClickUntil) {
+                    return;
+                }
+                onHandTileClick(tile.id, tileMoves);
+            });
+            btn.addEventListener('pointerdown', (e) => onHandTilePointerDown(e, tile, tileMoves, btn));
+        }
+
+        renderCache.handButtonsById.set(tile.id, btn);
+        els.handTiles.appendChild(btn);
+    }
+}
+
+function renderTable(game) {
+    els.tableRoomCode.textContent = game.roomCode;
+    els.boneyardCount.textContent = String(game.boneyardCount);
+    els.goatThresholdVal.textContent = String(game.goatThreshold);
+
+    const self = game.players.find((p) => p.playerId === game.yourPlayerId);
+    const opponents = game.players.filter((p) => p.playerId !== game.yourPlayerId);
+    const goatSet = new Set(game.goatPlayerIds || []);
+
+    renderOpponents(game, opponents, goatSet);
 
     // Turn banner
     els.turnStatusText.textContent = formatGameStatus(game);
@@ -407,31 +770,21 @@ function renderTable(game) {
     }
 
     // Chain ends readout
-    const chain = game.chain || [];
     els.leftEndText.textContent = game.leftEnd !== undefined && game.leftEnd !== null ? String(game.leftEnd) : '—';
     els.rightEndText.textContent = game.rightEnd !== undefined && game.rightEnd !== null ? String(game.rightEnd) : '—';
 
-    // Determine new end animation
-    const firstId = chain.length > 0 ? chain[0].tileId : null;
-    const lastId = chain.length > 0 ? chain[chain.length - 1].tileId : null;
-    const grewLeft = chain.length > appState.lastChainLength && firstId !== appState.lastChainLeftId;
-    const grewRight = chain.length > appState.lastChainLength && lastId !== appState.lastChainRightId;
-
-    els.chainTrack.innerHTML = '';
-    chain.forEach((placed, idx) => {
-        const shouldAnimate = (idx === 0 && grewLeft) || (idx === chain.length - 1 && grewRight) || (chain.length === 1 && appState.lastChainLength === 0);
-        els.chainTrack.appendChild(renderChainTile(placed, shouldAnimate));
-    });
-
-    if (grewRight) {
-        els.chainScroll.scrollLeft = els.chainScroll.scrollWidth;
-    } else if (grewLeft) {
-        els.chainScroll.scrollLeft = 0;
+    // Legal moves map: tileId -> Set('OPEN' | 'LEFT' | 'RIGHT')
+    const movesByTile = new Map();
+    for (const m of game.actions?.moves || []) {
+        if (!movesByTile.has(m.tileId)) {
+            movesByTile.set(m.tileId, new Set());
+        }
+        movesByTile.get(m.tileId).add(m.end || 'OPEN');
     }
+    renderCache.movesByTile = movesByTile;
 
-    appState.lastChainLength = chain.length;
-    appState.lastChainLeftId = firstId;
-    appState.lastChainRightId = lastId;
+    renderBoardChain(game, false);
+    updateDropZones(game);
 
     // Self metadata
     if (self) {
@@ -443,50 +796,18 @@ function renderTable(game) {
     const hand = game.yourHand || [];
     els.selfHandCount.textContent = String(hand.length);
 
-    // Legal moves map: tileId -> Set(null | 'LEFT' | 'RIGHT')
-    const movesByTile = new Map();
-    for (const m of game.actions?.moves || []) {
-        if (!movesByTile.has(m.tileId)) {
-            movesByTile.set(m.tileId, new Set());
-        }
-        movesByTile.get(m.tileId).add(m.end || 'OPEN');
+    if (game.actions?.canDraw) {
+        els.drawBtn.classList.remove('hidden');
+        els.drawBtn.textContent = game.boneyardCount > 0
+            ? t('hand.drawCount', { count: game.boneyardCount })
+            : t('hand.draw');
+    } else {
+        els.drawBtn.classList.add('hidden');
     }
-
-    const selectedMoves = appState.selectedTileId !== null ? movesByTile.get(appState.selectedTileId) : null;
-    const showOpenDrop = Boolean(game.yourTurn && selectedMoves && selectedMoves.has('OPEN'));
-    const showLeftDrop = Boolean(game.yourTurn && selectedMoves && selectedMoves.has('LEFT'));
-    const showRightDrop = Boolean(game.yourTurn && selectedMoves && selectedMoves.has('RIGHT'));
-
-    els.dropCenterBtn.classList.toggle('hidden', chain.length > 0 || !showOpenDrop);
-    els.dropLeftBtn.classList.toggle('hidden', !showLeftDrop);
-    els.dropRightBtn.classList.toggle('hidden', !showRightDrop);
-    els.leftEndBadge.textContent = game.leftEnd !== undefined && game.leftEnd !== null ? String(game.leftEnd) : '-';
-    els.rightEndBadge.textContent = game.rightEnd !== undefined && game.rightEnd !== null ? String(game.rightEnd) : '-';
-
-    els.placeOpenBtn.classList.toggle('hidden', !showOpenDrop);
-    els.placeLeftBtn.classList.toggle('hidden', !showLeftDrop);
-    els.placeRightBtn.classList.toggle('hidden', !showRightDrop);
-    els.drawBtn.classList.toggle('hidden', !game.actions?.canDraw);
     els.passBtn.classList.toggle('hidden', !game.actions?.canPass);
 
-    // Hand tiles
-    els.handTiles.innerHTML = '';
-    for (const tile of hand) {
-        const tileMoves = movesByTile.get(tile.id);
-        const isPlayable = Boolean(game.yourTurn && tileMoves && tileMoves.size > 0);
-        const isSelected = appState.selectedTileId === tile.id;
-
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = `hand-tile-btn${isPlayable ? ' playable' : ''}${isSelected ? ' selected' : ''}${game.yourTurn && !isPlayable ? ' unplayable' : ''}`;
-        btn.disabled = !isPlayable;
-        btn.appendChild(renderHandTile(tile));
-
-        if (isPlayable) {
-            btn.addEventListener('click', () => onHandTileClick(tile.id, tileMoves));
-        }
-        els.handTiles.appendChild(btn);
-    }
+    updateHandHint(game, movesByTile);
+    renderHand(game, hand, movesByTile);
 
     // Round summary card
     if (game.phase === 'FINISHED' && game.round) {
@@ -497,32 +818,243 @@ function renderTable(game) {
     }
 }
 
+function isPointInRect(x, y, rect, pad = 0) {
+    return x >= rect.left - pad
+        && x <= rect.right + pad
+        && y >= rect.top - pad
+        && y <= rect.bottom + pad;
+}
+
+function findDropTargetAtPoint(clientX, clientY, tileMoves) {
+    if (!tileMoves || tileMoves.size === 0) {
+        return null;
+    }
+
+    if (tileMoves.has('OPEN') && !els.dropCenterBtn.classList.contains('hidden')) {
+        const centerRect = els.dropCenterBtn.getBoundingClientRect();
+        const feltRect = els.feltTable.getBoundingClientRect();
+        if (isPointInRect(clientX, clientY, centerRect, 24) || isPointInRect(clientX, clientY, feltRect, 0)) {
+            return 'OPEN';
+        }
+        return null;
+    }
+
+    const canLeft = tileMoves.has('LEFT') && renderCache.leftDropEl && !renderCache.leftDropEl.classList.contains('hidden');
+    const canRight = tileMoves.has('RIGHT') && renderCache.rightDropEl && !renderCache.rightDropEl.classList.contains('hidden');
+
+    if (canLeft && !canRight) {
+        const leftRect = renderCache.leftDropEl.getBoundingClientRect();
+        const feltRect = els.feltTable.getBoundingClientRect();
+        if (isPointInRect(clientX, clientY, leftRect, 28) || isPointInRect(clientX, clientY, feltRect, 0)) {
+            return 'LEFT';
+        }
+        return null;
+    }
+
+    if (canRight && !canLeft) {
+        const rightRect = renderCache.rightDropEl.getBoundingClientRect();
+        const feltRect = els.feltTable.getBoundingClientRect();
+        if (isPointInRect(clientX, clientY, rightRect, 28) || isPointInRect(clientX, clientY, feltRect, 0)) {
+            return 'RIGHT';
+        }
+        return null;
+    }
+
+    if (canLeft && canRight) {
+        const leftRect = renderCache.leftDropEl.getBoundingClientRect();
+        const rightRect = renderCache.rightDropEl.getBoundingClientRect();
+        const hitLeft = isPointInRect(clientX, clientY, leftRect, 34);
+        const hitRight = isPointInRect(clientX, clientY, rightRect, 34);
+
+        if (hitLeft && hitRight) {
+            const leftDist = Math.hypot(
+                clientX - (leftRect.left + leftRect.width / 2),
+                clientY - (leftRect.top + leftRect.height / 2)
+            );
+            const rightDist = Math.hypot(
+                clientX - (rightRect.left + rightRect.width / 2),
+                clientY - (rightRect.top + rightRect.height / 2)
+            );
+            return leftDist <= rightDist ? 'LEFT' : 'RIGHT';
+        }
+        if (hitLeft) return 'LEFT';
+        if (hitRight) return 'RIGHT';
+    }
+
+    return null;
+}
+
+function setDropHoverVisual(targetEnd) {
+    els.dropCenterBtn.classList.toggle('is-hover', targetEnd === 'OPEN');
+    if (renderCache.leftDropEl) {
+        renderCache.leftDropEl.classList.toggle('is-hover', targetEnd === 'LEFT');
+    }
+    if (renderCache.rightDropEl) {
+        renderCache.rightDropEl.classList.toggle('is-hover', targetEnd === 'RIGHT');
+    }
+}
+
+function onHandTilePointerDown(e, tile, tileMoves, btn) {
+    if (e.pointerType === 'mouse' && e.button !== 0) {
+        return;
+    }
+    if (activeDrag) {
+        cancelActiveDrag();
+    }
+
+    activeDrag = {
+        pointerId: e.pointerId,
+        tile,
+        tileMoves,
+        btn,
+        startX: e.clientX,
+        startY: e.clientY,
+        active: false,
+        ghostEl: null,
+        hoveredEnd: null,
+    };
+
+    window.addEventListener('pointermove', onDragPointerMove);
+    window.addEventListener('pointerup', onDragPointerUp);
+    window.addEventListener('pointercancel', onDragPointerCancel);
+}
+
+function onDragPointerMove(e) {
+    if (!activeDrag || e.pointerId !== activeDrag.pointerId) {
+        return;
+    }
+
+    if (!activeDrag.active) {
+        const dist = Math.hypot(e.clientX - activeDrag.startX, e.clientY - activeDrag.startY);
+        if (dist < DRAG_THRESHOLD_PX) {
+            return;
+        }
+        activeDrag.active = true;
+        appState.draggingTileId = activeDrag.tile.id;
+        appState.selectedTileId = activeDrag.tile.id;
+
+        const ghost = document.createElement('div');
+        ghost.className = 'drag-ghost';
+        ghost.appendChild(renderHandTile(activeDrag.tile));
+        document.body.appendChild(ghost);
+        activeDrag.ghostEl = ghost;
+
+        els.feltTable.classList.add('drag-active');
+        updateHandClasses();
+        if (appState.game) {
+            updateDropZones(appState.game);
+            updateHandHint(appState.game, renderCache.movesByTile);
+        }
+    }
+
+    if (activeDrag.ghostEl) {
+        activeDrag.ghostEl.style.left = `${e.clientX}px`;
+        activeDrag.ghostEl.style.top = `${e.clientY}px`;
+    }
+
+    const hovered = findDropTargetAtPoint(e.clientX, e.clientY, activeDrag.tileMoves);
+    if (hovered !== activeDrag.hoveredEnd) {
+        activeDrag.hoveredEnd = hovered;
+        setDropHoverVisual(hovered);
+    }
+}
+
+function finishActiveDrag(commit) {
+    if (!activeDrag) {
+        return;
+    }
+
+    window.removeEventListener('pointermove', onDragPointerMove);
+    window.removeEventListener('pointerup', onDragPointerUp);
+    window.removeEventListener('pointercancel', onDragPointerCancel);
+
+    const drag = activeDrag;
+    activeDrag = null;
+
+    if (drag.ghostEl) {
+        drag.ghostEl.remove();
+    }
+    els.feltTable.classList.remove('drag-active');
+    setDropHoverVisual(null);
+
+    if (drag.active) {
+        suppressClickUntil = Date.now() + 250;
+        const targetEnd = commit ? drag.hoveredEnd : null;
+        appState.draggingTileId = null;
+
+        if (targetEnd) {
+            playTile(drag.tile.id, targetEnd === 'OPEN' ? null : targetEnd);
+            return;
+        }
+        updateHandClasses();
+        if (appState.game) {
+            updateDropZones(appState.game);
+            updateHandHint(appState.game, renderCache.movesByTile);
+        }
+    }
+}
+
+function onDragPointerUp(e) {
+    if (!activeDrag || e.pointerId !== activeDrag.pointerId) {
+        return;
+    }
+    finishActiveDrag(true);
+}
+
+function onDragPointerCancel(e) {
+    if (!activeDrag || e.pointerId !== activeDrag.pointerId) {
+        return;
+    }
+    finishActiveDrag(false);
+}
+
+function cancelActiveDrag() {
+    finishActiveDrag(false);
+}
+
 function onHandTileClick(tileId, tileMoves) {
     if (appState.selectedTileId === tileId) {
-        // Second click on selected tile auto-places if only 1 legal move
         if (tileMoves.size === 1) {
             const only = Array.from(tileMoves)[0];
-            playSelected(only === 'OPEN' ? null : only);
+            playTile(tileId, only === 'OPEN' ? null : only);
             return;
         }
         appState.selectedTileId = null;
-        render();
-        return;
+    } else {
+        appState.selectedTileId = tileId;
     }
-    appState.selectedTileId = tileId;
-    render();
+    updateHandClasses();
+    if (appState.game) {
+        updateDropZones(appState.game);
+        updateHandHint(appState.game, renderCache.movesByTile);
+    }
 }
 
-function playSelected(end) {
-    if (appState.selectedTileId === null) {
-        return;
-    }
+function playTile(tileId, end) {
     sendOrWarn({
         type: 'PLAY_TILE',
-        tileId: appState.selectedTileId,
+        tileId,
         end,
     });
     appState.selectedTileId = null;
+    appState.draggingTileId = null;
+    updateHandClasses();
+    if (appState.game) {
+        updateDropZones(appState.game);
+        updateHandHint(appState.game, renderCache.movesByTile);
+    }
+}
+
+function playSelected(end) {
+    if (appState.selectedTileId !== null) {
+        playTile(appState.selectedTileId, end);
+        return;
+    }
+    const game = appState.game;
+    const moves = game?.actions?.moves || [];
+    if (end === null && (game?.chain || []).length === 0 && game?.yourTurn && moves.length === 1) {
+        playTile(moves[0].tileId, null);
+    }
 }
 
 function renderRoundSummary(game, goatSet) {
@@ -600,6 +1132,24 @@ function renderRoundSummary(game, goatSet) {
 
         els.roundScoreboard.appendChild(row);
     }
+}
+
+// Responsive board relayout on viewport resize
+let resizeRafId = 0;
+if (typeof ResizeObserver !== 'undefined') {
+    const boardObserver = new ResizeObserver(() => {
+        if (resizeRafId) {
+            window.cancelAnimationFrame(resizeRafId);
+        }
+        resizeRafId = window.requestAnimationFrame(() => {
+            resizeRafId = 0;
+            if (appState.game && appState.game.phase !== 'LOBBY') {
+                renderBoardChain(appState.game, false);
+                updateDropZones(appState.game);
+            }
+        });
+    });
+    boardObserver.observe(els.chainScroll);
 }
 
 // Event bindings
@@ -705,11 +1255,6 @@ els.leaveLobbyBtn.addEventListener('click', () => sendOrWarn({ type: 'LEAVE_ROOM
 els.leaveTableBtn.addEventListener('click', () => sendOrWarn({ type: 'LEAVE_ROOM' }));
 
 els.dropCenterBtn.addEventListener('click', () => playSelected(null));
-els.placeOpenBtn.addEventListener('click', () => playSelected(null));
-els.dropLeftBtn.addEventListener('click', () => playSelected('LEFT'));
-els.placeLeftBtn.addEventListener('click', () => playSelected('LEFT'));
-els.dropRightBtn.addEventListener('click', () => playSelected('RIGHT'));
-els.placeRightBtn.addEventListener('click', () => playSelected('RIGHT'));
 els.drawBtn.addEventListener('click', () => sendOrWarn({ type: 'DRAW_TILE' }));
 els.passBtn.addEventListener('click', () => sendOrWarn({ type: 'PASS_TURN' }));
 

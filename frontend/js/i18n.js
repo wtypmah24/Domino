@@ -60,7 +60,10 @@ const TRANSLATIONS = {
         'table.playRight': 'Play Right',
         'table.leftLabel': 'Left:',
         'table.rightLabel': 'Right:',
-        'table.playOpenCenter': 'Play Selected Tile to Open',
+        'table.playOpenCenter': 'Drop or tap to open',
+        'table.emptyWait': 'Waiting for the opening tile...',
+        'table.dropLeft': 'Play {value}',
+        'table.dropRight': 'Play {value}',
 
         'round.complete': 'Round Complete',
         'round.finished': 'Round Finished',
@@ -84,7 +87,13 @@ const TRANSLATIONS = {
         'hand.placeLeft': '← Left',
         'hand.placeRight': 'Right →',
         'hand.draw': 'Draw Tile',
+        'hand.drawCount': 'Draw ({count})',
         'hand.pass': 'Pass Turn',
+        'hand.hintOpen': 'Tap or drag the opening tile onto the board',
+        'hand.hintPlay': 'Drag a glowing tile to an end, or tap to play',
+        'hand.hintChooseEnd': 'Tap or drop on a highlighted end on the board',
+        'hand.hintDraw': 'No matching tile — draw from the boneyard',
+        'hand.hintPass': 'No moves left — pass your turn',
 
         'badge.youSuffix': ' (You)',
         'badge.host': 'Host',
@@ -96,6 +105,8 @@ const TRANSLATIONS = {
         'badge.turn': 'Turn',
 
         'opponent.tiles': 'Tiles: {count}',
+        'opponent.tilesLabel': 'tiles',
+        'opponent.tileSingular': 'tile',
         'opponent.score': 'Score: {points}',
 
         'rules.title': 'Classic Kozel Rules',
@@ -183,7 +194,10 @@ const TRANSLATIONS = {
         'table.playRight': 'Справа',
         'table.leftLabel': 'Зліва:',
         'table.rightLabel': 'Справа:',
-        'table.playOpenCenter': 'Покласти обрану кістку на стіл',
+        'table.playOpenCenter': 'Перетягніть або натисніть, щоб відкрити',
+        'table.emptyWait': 'Очікування стартової кістки...',
+        'table.dropLeft': 'Сюди {value}',
+        'table.dropRight': 'Сюди {value}',
 
         'round.complete': 'Раунд завершено',
         'round.finished': 'Раунд завершено',
@@ -207,7 +221,13 @@ const TRANSLATIONS = {
         'hand.placeLeft': '← Зліва',
         'hand.placeRight': 'Справа →',
         'hand.draw': 'Взяти з базару',
+        'hand.drawCount': 'Взяти ({count})',
         'hand.pass': 'Пропустити хід',
+        'hand.hintOpen': 'Перетягніть або натисніть стартову кістку',
+        'hand.hintPlay': 'Перетягніть підсвічену кістку на край або натисніть',
+        'hand.hintChooseEnd': 'Натисніть або перетягніть на підсвічений край столу',
+        'hand.hintDraw': 'Немає ходу — візьміть кістку з базару',
+        'hand.hintPass': 'Немає ходів — пропустіть хід',
 
         'badge.youSuffix': ' (Ви)',
         'badge.host': 'Хост',
@@ -219,6 +239,8 @@ const TRANSLATIONS = {
         'badge.turn': 'Хід',
 
         'opponent.tiles': 'Кістки: {count}',
+        'opponent.tilesLabel': 'кісток',
+        'opponent.tileSingular': 'кістка',
         'opponent.score': 'Очки: {points}',
 
         'rules.title': 'Правила класичного «Козла»',
