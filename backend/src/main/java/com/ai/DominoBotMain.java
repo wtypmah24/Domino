@@ -1,11 +1,15 @@
 package com.ai;
 
+import com.ai.bot.DominoBot;
+import com.ai.bot.GreedyMaxBot;
+import com.ai.bot.GreedyMinBot;
 import com.ai.bot.RandomBot;
 import com.ai.simulation.GameSimulator;
 import com.domino.config.DominoConfig;
 import com.domino.config.DominoProperties;
 import com.domino.game.GameEngine;
 import com.domino.game.GameState;
+import com.domino.game.RoundResult;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.WebApplicationType;
@@ -14,6 +18,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -35,27 +40,86 @@ public class DominoBotMain {
             Random dominoRandom
     ) {
         return args -> {
-            String player1 = "bot1";
-            String player2 = "bot2";
 
-            List<String> players = List.of(player1, player2);
+            int totalSets = 100000;
 
-            GameState state = engine.start(players, dominoRandom);
+            String player1 = "RandomBot";
+            String player2 = "GreedyMin";
+            String player3 = "GreedyMax";
 
-            RandomBot bot1 =
-                    new RandomBot(engine, dominoRandom);
+            List<String> players = List.of(player1, player2, player3);
 
-            RandomBot bot2 =
-                    new RandomBot(engine, dominoRandom);
+            DominoBot greedyMax = new GreedyMaxBot(engine);
+            DominoBot greedyMin = new GreedyMinBot(engine);
+            DominoBot randomBot = new RandomBot(engine, dominoRandom);
 
-            Map<String, RandomBot> bots = Map.of(
-                    player1, bot1,
-                    player2, bot2
+            Map<String, DominoBot> bots = Map.of(
+                    player1, randomBot,
+                    player2, greedyMin,
+                    player3, greedyMax
             );
 
             GameSimulator simulator = new GameSimulator(engine);
 
-            simulator.playGame(state, bots);
+            Map<String, Integer> setWins = new HashMap<>();
+            setWins.put(player1, 0);
+            setWins.put(player2, 0);
+
+            for (int i = 0; i < totalSets; i++) {
+                String setWinner = playSet(
+                        engine,
+                        simulator,
+                        bots,
+                        players,
+                        dominoRandom
+                );
+
+                setWins.merge(setWinner, 1, Integer::sum);
+            }
+
+            System.out.println("========== RESULTS ==========");
+            System.out.println("Total sets: " + totalSets);
+
+            setWins.forEach((bot, count) -> {
+                double winRate = count * 100.0 / totalSets;
+
+                System.out.printf(
+                        "%s: %d sets lost (%.2f%%)%n",
+                        bot,
+                        count,
+                        winRate
+                );
+            });
         };
+    }
+
+    private String playSet(
+            GameEngine engine,
+            GameSimulator simulator,
+            Map<String, DominoBot> bots,
+            List<String> players,
+            Random random
+    ) {
+        int targetScore = 100;
+
+        Map<String, Integer> scores = new HashMap<>();
+        players.forEach(player -> scores.put(player, 0));
+
+        while (scores.values().stream().noneMatch(score -> score >= targetScore)) {
+            GameState state = engine.start(players, random);
+            simulator.playGame(state, bots);
+
+            RoundResult result = state.result();
+
+            result.penaltiesAwarded().forEach((player, points) ->
+                    scores.merge(player, points, Integer::sum)
+            );
+        }
+
+        return scores.entrySet().stream()
+                .filter(entry -> entry.getValue() >= targetScore)
+                .map(Map.Entry::getKey)
+                .findFirst()
+                .orElseThrow();
     }
 }

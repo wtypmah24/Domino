@@ -196,8 +196,8 @@ public final class GameEngine {
 
     private void validateDirectionForEnd(GameState state, ChainEnd end, ChainDirection direction) {
         PlacedTile tip = end == ChainEnd.LEFT
-                ? state.chain().get(0)
-                : state.chain().get(state.chain().size() - 1);
+                ? state.chain().getFirst()
+                : state.chain().getLast();
         ChainDirection tipDir = tip.direction();
         ChainDirection forbidden;
         if (tipDir == null || tipDir == ChainDirection.ANCHOR) {

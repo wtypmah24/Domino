@@ -18,7 +18,7 @@ public final class ScoringService {
             awarded.put(playerId, 0);
         }
         if (!tie) {
-            String winner = winnerIds.get(0);
+            String winner = winnerIds.getFirst();
             if (rules.scoringMode() == ScoringMode.LOSER_RECORDS_OWN_PIPS) {
                 for (Map.Entry<String, Integer> entry : remainingPips.entrySet()) {
                     if (!entry.getKey().equals(winner)) {
