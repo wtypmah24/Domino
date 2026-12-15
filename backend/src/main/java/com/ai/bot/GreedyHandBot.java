@@ -1,105 +1,70 @@
 package com.ai.bot;
 
-import com.domino.game.*;
+import com.domino.game.DominoTile;
+import com.domino.game.GameEngine;
+import com.domino.game.GameState;
+import com.domino.game.LegalMove;
 
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-public class GreedyHandBot implements DominoBot {
+public class GreedyHandBot extends AbstractDominoBot {
 
-    private final GameEngine engine;
+    private static final int PIPS_WEIGHT = 10;
+    private static final int DOUBLE_BONUS = 8;
+    private static final int REPEATED_VALUE_BONUS = 3;
 
     public GreedyHandBot(GameEngine engine) {
-        this.engine = engine;
+        super(engine);
     }
 
     @Override
-    public void makeTurn(GameState state, String playerId) {
-        // Verify that it is our turn.
-        if (state.phase() != GamePhase.PLAYING
-                || !state.currentPlayerId().equals(playerId)) {
-            return;
-        }
-
-        List<LegalMove> moves = engine.legalMoves(state, playerId);
-
-        // Draw tiles until we find a legal move or the boneyard is empty.
-        while (moves.isEmpty() && state.boneyardCount() > 0) {
-            engine.draw(state, playerId);
-
-            if (state.phase() != GamePhase.PLAYING) {
-                return;
-            }
-
-            moves = engine.legalMoves(state, playerId);
-        }
-
-        // No legal moves and nothing to draw.
-        if (moves.isEmpty()) {
-            engine.pass(state, playerId);
-            return;
-        }
-
-        LegalMove selected = moves.stream()
-                .max(Comparator.comparingInt(move ->
-                        evaluateMove(state, playerId, move)
-                ))
-                .orElseThrow();
-
-        engine.play(
-                state,
-                playerId,
-                selected.tileId(),
-                selected.end()
-        );
-    }
-
-    private int evaluateMove(
-            GameState state,
-            String playerId,
-            LegalMove move
-    ) {
+    protected LegalMove selectMove(GameState state, String playerId, List<LegalMove> moves) {
         List<DominoTile> hand = state.player(playerId).hand();
 
-        DominoTile tile = hand.stream()
-                .filter(t -> t.id() == move.tileId())
-                .findFirst()
+        return moves.stream()
+                .max(Comparator.comparingInt(move -> evaluateMove(state, hand, move)))
                 .orElseThrow();
+    }
 
-        int score = 0;
+    protected int evaluateMove(GameState state, List<DominoTile> hand, LegalMove move) {
+        DominoTile tile = findTile(hand, move);
+        Map<Integer, Integer> remainingValueCounts = countRemainingValues(hand, tile);
+        return scoreHand(tile, remainingValueCounts);
+    }
 
-        // 1. Prefer getting rid of tiles with high pip values.
-        score += tile.pips() * 10;
+    protected int scoreHand(DominoTile playedTile, Map<Integer, Integer> remainingValueCounts) {
+        int score = playedTile.pips() * PIPS_WEIGHT;
 
-        // 2. Prefer playing doubles because they can be harder to place later.
-        if (tile.isDouble()) {
-            score += 8;
+        if (playedTile.isDouble()) {
+            score += DOUBLE_BONUS;
         }
 
-        // 3. Evaluate the flexibility of the remaining hand.
+        for (int count : remainingValueCounts.values()) {
+            if (count > 1) {
+                score += (count - 1) * REPEATED_VALUE_BONUS;
+            }
+        }
+
+        return score;
+    }
+
+    protected Map<Integer, Integer> countRemainingValues(List<DominoTile> hand, DominoTile excludedTile) {
         Map<Integer, Integer> valueCounts = new HashMap<>();
 
         for (DominoTile remaining : hand) {
-            if (remaining.id() == tile.id()) {
+            if (remaining.id() == excludedTile.id()) {
                 continue;
             }
 
             valueCounts.merge(remaining.a(), 1, Integer::sum);
-
             if (remaining.a() != remaining.b()) {
                 valueCounts.merge(remaining.b(), 1, Integer::sum);
             }
         }
 
-        // Reward keeping values that appear on multiple remaining tiles.
-        for (int count : valueCounts.values()) {
-            if (count > 1) {
-                score += (count - 1) * 3;
-            }
-        }
-
-        return score;
+        return valueCounts;
     }
 }
