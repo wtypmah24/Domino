@@ -1,9 +1,6 @@
 package com.ai;
 
-import com.ai.bot.DominoBot;
-import com.ai.bot.GreedyMaxBot;
-import com.ai.bot.GreedyMinBot;
-import com.ai.bot.RandomBot;
+import com.ai.bot.*;
 import com.ai.simulation.GameSimulator;
 import com.domino.config.DominoConfig;
 import com.domino.config.DominoProperties;
@@ -46,24 +43,39 @@ public class DominoBotMain {
             String player1 = "RandomBot";
             String player2 = "GreedyMin";
             String player3 = "GreedyMax";
+            String player4 = "GreedyHand";
+            String player5 = "GreedyBoard";
 
-            List<String> players = List.of(player1, player2, player3);
+            List<String> players = List.of(
+//                    player1,
+                    player2,
+                    player3,
+                    player4,
+                    player5
+            );
 
             DominoBot greedyMax = new GreedyMaxBot(engine);
             DominoBot greedyMin = new GreedyMinBot(engine);
             DominoBot randomBot = new RandomBot(engine, dominoRandom);
+            DominoBot greedyHand = new GreedyHandBot(engine);
+            DominoBot greedyBoard = new GreedyBoardBot(engine);
 
             Map<String, DominoBot> bots = Map.of(
-                    player1, randomBot,
+//                    player1, randomBot,
                     player2, greedyMin,
-                    player3, greedyMax
+                    player3, greedyMax,
+                    player4, greedyHand,
+                    player5, greedyBoard
             );
 
             GameSimulator simulator = new GameSimulator(engine);
 
             Map<String, Integer> setWins = new HashMap<>();
-            setWins.put(player1, 0);
+//            setWins.put(player1, 0);
             setWins.put(player2, 0);
+            setWins.put(player3, 0);
+            setWins.put(player4, 0);
+            setWins.put(player5, 0);
 
             for (int i = 0; i < totalSets; i++) {
                 String setWinner = playSet(
