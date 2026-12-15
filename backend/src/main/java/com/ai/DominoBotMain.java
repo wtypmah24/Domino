@@ -9,7 +9,9 @@ import com.domino.config.DominoProperties;
 import com.domino.game.GameEngine;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.boot.SpringApplication;
+import org.springframework.boot.SpringBootConfiguration;
 import org.springframework.boot.WebApplicationType;
+import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -18,13 +20,14 @@ import org.springframework.context.annotation.Import;
 import java.util.Map;
 import java.util.Random;
 
-@SpringBootApplication
+@SpringBootConfiguration
+@EnableAutoConfiguration
 @Import(DominoConfig.class)
 @EnableConfigurationProperties(DominoProperties.class)
 public class DominoBotMain {
 
-    private static final int TOTAL_SETS = 100_000;
-    private static final int TARGET_SCORE = 100;
+    private static final int TOTAL_SETS = 10_000;
+    private static final int TARGET_SCORE = 101;
 
     public static void main(String[] args) {
         SpringApplication app = new SpringApplication(DominoBotMain.class);
