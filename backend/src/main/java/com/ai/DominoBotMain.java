@@ -2,6 +2,7 @@ package com.ai;
 
 import com.ai.bot.BotFactory;
 import com.ai.bot.DominoBot;
+import com.ai.rl.encoding.RoundTracker;
 import com.ai.simulation.GameSimulator;
 import com.ai.simulation.TournamentRunner;
 import com.domino.config.DominoConfig;
@@ -17,6 +18,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Random;
 
@@ -38,7 +40,14 @@ public class DominoBotMain {
     @Bean
     public CommandLineRunner runBots(GameEngine engine, Random dominoRandom) {
         return args -> {
-            Map<String, DominoBot> bots = BotFactory.createDefaultBots(engine, dominoRandom);
+            RoundTracker tracker = new RoundTracker();
+            Map<String, Integer> matchScores = new LinkedHashMap<>();
+            Map<String, DominoBot> bots = BotFactory.createDefaultBots(
+                    engine,
+                    dominoRandom,
+                    tracker,
+                    matchScores
+            );
             GameSimulator simulator = new GameSimulator(engine);
             TournamentRunner runner = new TournamentRunner(simulator, dominoRandom);
 
