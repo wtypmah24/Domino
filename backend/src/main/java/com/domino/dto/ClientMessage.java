@@ -12,7 +12,9 @@ public record ClientMessage(
         Integer tileId,
         String end,
         String direction,
-        Boolean autoVertical
+        Boolean autoVertical,
+        String botTier,
+        String playerId
 ) {
 
     public ClientMessage(
@@ -24,6 +26,20 @@ public record ClientMessage(
             Integer tileId,
             String end
     ) {
-        this(type, nickname, roomCode, maxPlayers, rejoinToken, tileId, end, null, null);
+        this(type, nickname, roomCode, maxPlayers, rejoinToken, tileId, end, null, null, null, null);
+    }
+
+    public ClientMessage(
+            String type,
+            String nickname,
+            String roomCode,
+            Integer maxPlayers,
+            String rejoinToken,
+            Integer tileId,
+            String end,
+            String direction,
+            Boolean autoVertical
+    ) {
+        this(type, nickname, roomCode, maxPlayers, rejoinToken, tileId, end, direction, autoVertical, null, null);
     }
 }

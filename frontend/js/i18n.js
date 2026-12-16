@@ -45,9 +45,20 @@ const TRANSLATIONS = {
         'lobby.playersSeated': 'Players Seated',
         'lobby.waitingDefault': 'Waiting for players...',
         'lobby.playersAria': 'Players in room',
+        'lobby.addBotTitle': 'Add AI Player',
+        'lobby.botTierAria': 'Bot difficulty',
+        'lobby.addBotBtn': 'Add Bot',
+        'lobby.removeBot': 'Remove',
         'lobby.leaveRoom': 'Leave Room',
         'lobby.guestHint': 'Waiting for the host to start...',
         'lobby.startGame': 'Start Game',
+
+        'bot.tier.ALPHA_PLUS': 'Alpha-Plus (Superintellect)',
+        'bot.tier.BETA_PLUS': 'Beta-Plus (Intellectual)',
+        'bot.tier.GAMMA': 'Gamma (Slow-witted)',
+        'bot.tier.DELTA': 'Delta (Half-cretine)',
+        'bot.tier.EPSILON': 'Epsilon (Imbecile)',
+        'bot.tier.EPSILON_MINUS': 'Epsilon-Minus (Degenerate)',
 
         'table.room': 'Room',
         'table.boneyard': 'Boneyard',
@@ -104,6 +115,7 @@ const TRANSLATIONS = {
 
         'badge.youSuffix': ' (You)',
         'badge.host': 'Host',
+        'badge.ai': 'AI',
         'badge.kozel': 'KOZEL',
         'badge.online': 'Online',
         'badge.reconnecting': 'Reconnecting',
@@ -186,9 +198,20 @@ const TRANSLATIONS = {
         'lobby.playersSeated': 'Гравців за столом',
         'lobby.waitingDefault': 'Очікування гравців...',
         'lobby.playersAria': 'Гравці в кімнаті',
+        'lobby.addBotTitle': 'Додати ІІ-гравця',
+        'lobby.botTierAria': 'Складність бота',
+        'lobby.addBotBtn': 'Додати бота',
+        'lobby.removeBot': 'Видалити',
         'lobby.leaveRoom': 'Вийти з кімнати',
         'lobby.guestHint': 'Очікування початку гри від хоста...',
         'lobby.startGame': 'Почати гру',
+
+        'bot.tier.ALPHA_PLUS': 'Альфа-Плюс (Надрозум)',
+        'bot.tier.BETA_PLUS': 'Бета-Плюс (Інтелектуал)',
+        'bot.tier.GAMMA': 'Гамма (Обмежений)',
+        'bot.tier.DELTA': 'Дельта (Напівкретин)',
+        'bot.tier.EPSILON': 'Епсилон (Імбецил)',
+        'bot.tier.EPSILON_MINUS': 'Епсилон-Мінус (Дегенерат)',
 
         'table.room': 'Кімната',
         'table.boneyard': 'Базар',
@@ -245,6 +268,7 @@ const TRANSLATIONS = {
 
         'badge.youSuffix': ' (Ви)',
         'badge.host': 'Хост',
+        'badge.ai': 'ІІ',
         'badge.kozel': 'КОЗЕЛ',
         'badge.online': 'У мережі',
         'badge.reconnecting': 'Перепідключення',
@@ -302,6 +326,14 @@ const UK_SERVER_ERROR_MESSAGES = {
     'Your seat timed out and cannot be resumed': 'Час на повернення вийшов, місце вже недоступне',
     'You are not in a room': 'Ви не перебуваєте в кімнаті',
     'Only the host can start the game': 'Лише хост може розпочати гру',
+    'Only the host can add AI bots': 'Лише хост може додавати ІІ-ботів',
+    'Only the host can remove AI bots': 'Лише хост може видаляти ІІ-ботів',
+    'Cannot add bots while a round is in progress': 'Не можна додавати ботів під час активного раунду',
+    'Cannot remove bots while a round is in progress': 'Не можна видаляти ботів під час активного раунду',
+    'Alpha-Plus AI weights are not available on this server': 'Ваги нейромережі Альфа-Плюс відсутні на сервері',
+    'Bot playerId is required': 'Не вказано ідентифікатор бота',
+    'Only AI bots can be removed': 'Видалити можна лише ІІ-бота',
+    'Bot tier is required': 'Потрібно вибрати рівень складності бота',
     'The round is already in progress': 'Раунд уже триває',
     'Need at least 2 players to start': 'Для початку потрібно щонайменше 2 гравці',
     'Wait for disconnected players to reconnect before starting': 'Зачекайте на перепідключення відсутніх гравців перед початком',
@@ -349,6 +381,7 @@ const UK_SERVER_ERROR_CODES = {
     INVALID_NAME: 'Некоректний нікнейм',
     INVALID_MESSAGE: 'Некоректний запит',
     INVALID_RULES: 'Некоректні правила гри',
+    BOT_UNAVAILABLE: 'Модель нейромережі Альфа-Плюс недоступна на сервері',
     RECONNECT_FAILED: 'Не вдалося перепідключитися',
     RATE_LIMIT: 'Забагато запитів; будь ласка, зачекайте трохи',
     SEAT_TAKEN: 'Це місце вже зайняте',
@@ -395,6 +428,15 @@ export function t(key, vars = null) {
         }
     }
     return text;
+}
+
+export function formatBotTier(tier) {
+    if (!tier) {
+        return '';
+    }
+    const key = `bot.tier.${tier}`;
+    const dict = TRANSLATIONS[currentLang] || TRANSLATIONS[DEFAULT_LANG];
+    return dict[key] ?? TRANSLATIONS[DEFAULT_LANG][key] ?? tier;
 }
 
 export function applyStaticTranslations() {

@@ -28,7 +28,7 @@ import java.util.Random;
 @EnableConfigurationProperties(DominoProperties.class)
 public class DominoBotMain {
 
-    private static final int TOTAL_SETS = 10_000;
+    private static final int TOTAL_SETS = 10_0;
     private static final int TARGET_SCORE = 101;
 
     public static void main(String[] args) {

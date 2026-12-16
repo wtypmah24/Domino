@@ -11,6 +11,8 @@ public record PlayerView(
         boolean connected,
         boolean abandoned,
         int handSize,
-        int matchPoints
+        int matchPoints,
+        boolean bot,
+        String botTier
 ) {
 }

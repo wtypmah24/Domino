@@ -113,28 +113,39 @@ export function getBoardTileMetrics(containerWidth) {
     return { L: 68, S: 34, gap: 4 };
 }
 
-function tileVisualConfig(isDouble, dir, isLeftArm) {
+function axisOfDir(dir) {
+    if (dir === 'U' || dir === 'D') return 'V';
+    if (dir === 'L' || dir === 'R' || dir === 'ANCHOR') return 'H';
+    return null;
+}
+
+function tileVisualConfig(isDouble, dir, isLeftArm, prevDir = null) {
+    const isTurn = isDouble && prevDir && axisOfDir(prevDir) !== axisOfDir(dir);
     if (dir === 'R') {
+        const useVertical = isDouble && !isTurn;
         return {
-            orientation: isDouble ? 'v' : 'h',
+            orientation: useVertical ? 'v' : 'h',
             reversed: !isDouble && isLeftArm,
         };
     }
     if (dir === 'L') {
+        const useVertical = isDouble && !isTurn;
         return {
-            orientation: isDouble ? 'v' : 'h',
+            orientation: useVertical ? 'v' : 'h',
             reversed: !isDouble && !isLeftArm,
         };
     }
     if (dir === 'D') {
+        const useHorizontal = isDouble && !isTurn;
         return {
-            orientation: isDouble ? 'h' : 'v',
+            orientation: useHorizontal ? 'h' : 'v',
             reversed: !isDouble && isLeftArm,
         };
     }
     // dir === 'U'
+    const useHorizontal = isDouble && !isTurn;
     return {
-        orientation: isDouble ? 'h' : 'v',
+        orientation: useHorizontal ? 'h' : 'v',
         reversed: !isDouble && !isLeftArm,
     };
 }
@@ -264,8 +275,8 @@ function armTurnStats(armTiles, isLeftArm) {
     return { lastDir, runCount, prevHorizDir };
 }
 
-function dimsFor(isDouble, dir, isLeftArm) {
-    const cfg = tileVisualConfig(isDouble, dir, isLeftArm);
+function dimsFor(isDouble, dir, isLeftArm, prevDir = null) {
+    const cfg = tileVisualConfig(isDouble, dir, isLeftArm, prevDir);
     return {
         cfg,
         w: cfg.orientation === 'v' ? CANON_S : CANON_L,
@@ -289,7 +300,7 @@ function computeNextEndDecision(prev, armTiles, requestedDir, autoVertical, isLe
     // 1. Auto-complete a 2-tile vertical serpentine leg back into horizontal opposite direction
     if ((dir === 'U' || dir === 'D') && nextAutoVertical && stats.lastDir === dir && stats.runCount >= AUTO_V_LEG_TILES) {
         const turnHoriz = stats.prevHorizDir === 'R' ? 'L' : 'R';
-        const d1 = dimsFor(isDoubleForCheck, turnHoriz, isLeftArm);
+        const d1 = dimsFor(isDoubleForCheck, turnHoriz, isLeftArm, prev.dir);
         if (turnHoriz !== forbidden && !wouldCollide(prev, turnHoriz, d1.w, d1.h, isLeftArm, placedBoxes)) {
             dir = turnHoriz;
             nextAutoVertical = false;
@@ -298,7 +309,7 @@ function computeNextEndDecision(prev, armTiles, requestedDir, autoVertical, isLe
 
     // 2. Auto-turn vertically when a horizontal leg crosses the canonical serpentine boundary
     if ((dir === 'R' || dir === 'L') && (stats.runCount > 0 || prev.dir === 'ANCHOR')) {
-        const d = dimsFor(isDoubleForCheck, dir, isLeftArm);
+        const d = dimsFor(isDoubleForCheck, dir, isLeftArm, prev.dir);
         const pos = stepGeometry(prev, dir, d.w, d.h, isLeftArm);
         const fitsBounds = dir === 'R'
             ? (pos.x + d.w <= CANON_HALF_SPAN)
@@ -308,7 +319,7 @@ function computeNextEndDecision(prev, armTiles, requestedDir, autoVertical, isLe
             const altVert = preferredVert === 'D' ? 'U' : 'D';
             for (const candidateVert of [preferredVert, altVert]) {
                 if (candidateVert === forbidden) continue;
-                const dv = dimsFor(isDoubleForCheck, candidateVert, isLeftArm);
+                const dv = dimsFor(isDoubleForCheck, candidateVert, isLeftArm, prev.dir);
                 if (!wouldCollide(prev, candidateVert, dv.w, dv.h, isLeftArm, placedBoxes)) {
                     dir = candidateVert;
                     nextAutoVertical = true;
@@ -319,7 +330,7 @@ function computeNextEndDecision(prev, armTiles, requestedDir, autoVertical, isLe
     }
 
     // 3. Collision safety: if chosen direction overlaps an existing tile, pick a non-colliding valid direction
-    const chosenDims = dimsFor(isDoubleForCheck, dir, isLeftArm);
+    const chosenDims = dimsFor(isDoubleForCheck, dir, isLeftArm, prev.dir);
     if (wouldCollide(prev, dir, chosenDims.w, chosenDims.h, isLeftArm, placedBoxes)) {
         const fallbacks = [
             stats.lastDir !== 'ANCHOR' ? stats.lastDir : defaultDir,
@@ -330,7 +341,7 @@ function computeNextEndDecision(prev, armTiles, requestedDir, autoVertical, isLe
         ];
         for (const fb of fallbacks) {
             if (!fb || fb === forbidden) continue;
-            const df = dimsFor(isDoubleForCheck, fb, isLeftArm);
+            const df = dimsFor(isDoubleForCheck, fb, isLeftArm, prev.dir);
             if (!wouldCollide(prev, fb, df.w, df.h, isLeftArm, placedBoxes)) {
                 dir = fb;
                 nextAutoVertical = false;
@@ -350,7 +361,7 @@ function computeAllowedDirs(prev, isLeftArm, placedBoxes, isDoubleForCheck = fal
             allowed[d] = false;
             continue;
         }
-        const dims = dimsFor(isDoubleForCheck, d, isLeftArm);
+        const dims = dimsFor(isDoubleForCheck, d, isLeftArm, prev.dir);
         allowed[d] = !wouldCollide(prev, d, dims.w, dims.h, isLeftArm, placedBoxes);
     }
     return allowed;
@@ -435,7 +446,7 @@ export function computeBoardLayout(chain, containerWidth, options = {}) {
             dir = dec.dir;
             fallbackRightAuto = dec.autoVertical;
         }
-        const { cfg, w, h } = dimsFor(Boolean(tile.doublet), dir, false);
+        const { cfg, w, h } = dimsFor(Boolean(tile.doublet), dir, false, rightPrev.dir);
         const pos = stepGeometry(rightPrev, dir, w, h, false);
         const placed = {
             tile,
@@ -474,7 +485,7 @@ export function computeBoardLayout(chain, containerWidth, options = {}) {
             dir = dec.dir;
             fallbackLeftAuto = dec.autoVertical;
         }
-        const { cfg, w, h } = dimsFor(Boolean(tile.doublet), dir, true);
+        const { cfg, w, h } = dimsFor(Boolean(tile.doublet), dir, true, leftPrev.dir);
         const pos = stepGeometry(leftPrev, dir, w, h, true);
         const placed = {
             tile,

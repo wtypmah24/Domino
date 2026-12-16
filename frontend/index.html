@@ -107,6 +107,21 @@
 
             <ul id="lobby-players-list" class="lobby-players" aria-label="Players in room" data-i18n-aria-label="lobby.playersAria"></ul>
 
+            <div id="lobby-bot-panel" class="lobby-bot-panel hidden">
+                <span class="lobby-bot-title" data-i18n="lobby.addBotTitle">Add AI Player</span>
+                <div class="lobby-bot-controls">
+                    <select id="bot-tier-select" class="bot-select" aria-label="Bot difficulty" data-i18n-aria-label="lobby.botTierAria">
+                        <option value="ALPHA_PLUS" data-i18n="bot.tier.ALPHA_PLUS">Alpha-Plus (Superintellect)</option>
+                        <option value="BETA_PLUS" data-i18n="bot.tier.BETA_PLUS">Beta-Plus (Intellectual)</option>
+                        <option value="GAMMA" data-i18n="bot.tier.GAMMA">Gamma (Slow-witted)</option>
+                        <option value="DELTA" data-i18n="bot.tier.DELTA">Delta (Half-cretine)</option>
+                        <option value="EPSILON" data-i18n="bot.tier.EPSILON">Epsilon (Imbecile)</option>
+                        <option value="EPSILON_MINUS" data-i18n="bot.tier.EPSILON_MINUS">Epsilon-Minus (Degenerate)</option>
+                    </select>
+                    <button id="add-bot-btn" class="btn btn-secondary btn-sm" type="button" data-i18n="lobby.addBotBtn">Add Bot</button>
+                </div>
+            </div>
+
             <div class="lobby-actions">
                 <button id="leave-lobby-btn" class="btn btn-ghost" type="button" data-i18n="lobby.leaveRoom">Leave Room</button>
                 <div class="lobby-start-wrap">

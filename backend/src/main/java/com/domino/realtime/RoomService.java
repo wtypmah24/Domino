@@ -1,5 +1,13 @@
 package com.domino.realtime;
 
+import com.ai.bot.DominoBot;
+import com.ai.bot.GreedyBoardBot;
+import com.ai.bot.GreedyHandBot;
+import com.ai.bot.GreedyMaxBot;
+import com.ai.bot.GreedyMinBot;
+import com.ai.bot.MultiModeNnBot;
+import com.ai.bot.RandomBot;
+import com.ai.rl.nn.SimpleMlp;
 import com.domino.config.DominoProperties;
 import com.domino.dto.ActionView;
 import com.domino.dto.ClientMessage;
@@ -25,28 +33,35 @@ import com.domino.game.PlayerState;
 import com.domino.game.RoundEndReason;
 import com.domino.game.RoundResult;
 import com.domino.game.TileSet;
+import com.domino.player.BotTier;
 import com.domino.player.Player;
 import com.domino.room.GameRoom;
 import com.domino.room.RoomManager;
 import com.domino.security.Names;
 import com.domino.security.RateLimiter;
+import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
+import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 @Service
-public class RoomService {
+public class RoomService implements DisposableBean {
 
     private static final int MIN_PLAYERS = 2;
 
@@ -62,6 +77,8 @@ public class RoomService {
     private final DominoProperties properties;
     private final Clock clock;
     private final Random random;
+    private final Map<Integer, SimpleMlp> nnModels;
+    private final ScheduledExecutorService botScheduler;
     private final ConcurrentHashMap<String, SessionBinding> bindings = new ConcurrentHashMap<>();
 
     @Autowired
@@ -73,12 +90,43 @@ public class RoomService {
             Clock clock,
             Random random
     ) {
+        this(roomManager, gameEngine, rateLimiter, properties, clock, random, resolveModelsDir(properties));
+    }
+
+    public RoomService(
+            RoomManager roomManager,
+            GameEngine gameEngine,
+            RateLimiter rateLimiter,
+            DominoProperties properties,
+            Clock clock,
+            Random random,
+            Path modelsDir
+    ) {
         this.roomManager = roomManager;
         this.gameEngine = gameEngine;
         this.rateLimiter = rateLimiter;
         this.properties = properties;
         this.clock = clock;
         this.random = random;
+        this.nnModels = MultiModeNnBot.loadAvailableModels(modelsDir);
+        this.botScheduler = Executors.newSingleThreadScheduledExecutor(runnable -> {
+            Thread thread = new Thread(runnable, "domino-bot-turn");
+            thread.setDaemon(true);
+            return thread;
+        });
+    }
+
+    private static Path resolveModelsDir(DominoProperties properties) {
+        String configured = properties.getModelsDir();
+        if (configured != null && !configured.isBlank()) {
+            return Path.of(configured.trim());
+        }
+        return MultiModeNnBot.resolveDefaultModelsDir();
+    }
+
+    @Override
+    public void destroy() {
+        botScheduler.shutdownNow();
     }
 
     public void handle(ClientConnection connection, ClientMessage message) {
@@ -95,6 +143,8 @@ public class RoomService {
             switch (type) {
                 case "CREATE_ROOM" -> createRoom(connection, message);
                 case "JOIN_ROOM" -> joinRoom(connection, message);
+                case "ADD_BOT" -> addBot(connection, message);
+                case "REMOVE_BOT" -> removeBot(connection, message);
                 case "RECONNECT" -> reconnect(connection, message);
                 case "LEAVE_ROOM" -> leaveRoom(connection);
                 case "START_GAME" -> startGame(connection);
@@ -123,7 +173,7 @@ public class RoomService {
         Instant now = clock.instant();
         synchronized (room.lock()) {
             Player player = room.find(binding.playerId()).orElse(null);
-            if (player == null || player.connection() != connection) {
+            if (player == null || player.bot() || player.connection() != connection) {
                 return;
             }
             player.setConnection(null);
@@ -142,12 +192,16 @@ public class RoomService {
 
         for (GameRoom room : roomManager.all()) {
             List<Delivery> deliveries = new ArrayList<>();
+            long turnTokenToSchedule = -1L;
             synchronized (room.lock()) {
+                boolean hasConnectedHuman = room.players().stream()
+                        .anyMatch(p -> !p.bot() && p.connected());
                 boolean expiredTtl = room.lastActivity().plus(roomTtl).isBefore(now);
-                boolean allInactive = !room.players().isEmpty()
-                        && room.players().stream().allMatch(p -> !p.connected())
+                boolean allHumansInactive = !room.players().isEmpty()
+                        && !hasConnectedHuman
                         && room.lastActivity().plus(awayGrace).isBefore(now);
-                if (expiredTtl || allInactive) {
+                if (expiredTtl || allHumansInactive) {
+                    room.nextTurnToken();
                     for (Player player : room.players()) {
                         ClientConnection conn = player.connection();
                         if (conn != null) {
@@ -160,7 +214,7 @@ public class RoomService {
                 }
 
                 List<Player> timedOut = room.players().stream()
-                        .filter(p -> !p.connected() && !p.abandoned() && p.disconnectedAt() != null)
+                        .filter(p -> !p.bot() && !p.connected() && !p.abandoned() && p.disconnectedAt() != null)
                         .filter(p -> p.disconnectedAt().plus(awayGrace).isBefore(now))
                         .toList();
                 for (Player away : timedOut) {
@@ -169,7 +223,8 @@ public class RoomService {
                         if (away.host()) {
                             room.transferHost();
                         }
-                        if (room.players().isEmpty()) {
+                        if (!hasAnyHuman(room)) {
+                            room.nextTurnToken();
                             roomManager.remove(room.code());
                             break;
                         }
@@ -180,22 +235,28 @@ public class RoomService {
                             room.transferHost();
                         }
                         gameEngine.abandon(room.game(), away.id());
+                        if (!hasAnyActiveHuman(room)) {
+                            room.nextTurnToken();
+                            roomManager.remove(room.code());
+                            break;
+                        }
+                        long token = room.nextTurnToken();
                         if (room.game().phase() == GamePhase.FINISHED) {
                             applyScoringIfNeeded(room);
                             deliveries.addAll(broadcastDeliveries(room, "ROUND_FINISHED", away.id()));
+                            turnTokenToSchedule = -1L;
                         } else {
                             deliveries.addAll(broadcastDeliveries(room, "PLAYER_LEFT", away.id()));
-                        }
-                        boolean anyActive = room.players().stream().anyMatch(p -> !p.abandoned());
-                        if (!anyActive) {
-                            roomManager.remove(room.code());
-                            break;
+                            turnTokenToSchedule = token;
                         }
                     }
                     room.touch(now);
                 }
             }
             deliver(deliveries);
+            if (turnTokenToSchedule >= 0) {
+                scheduleBotTurnIfNeeded(room, turnTokenToSchedule);
+            }
         }
     }
 
@@ -267,6 +328,66 @@ public class RoomService {
         deliver(deliveries);
     }
 
+    private void addBot(ClientConnection connection, ClientMessage message) {
+        SessionBinding binding = requireBinding(connection);
+        GameRoom room = requireRoom(binding.roomCode());
+        BotTier tier = parseBotTier(message.botTier());
+        Instant now = clock.instant();
+        List<Delivery> deliveries;
+        synchronized (room.lock()) {
+            Player actor = requirePlayer(room, binding.playerId());
+            if (!actor.host()) {
+                throw new GameException(GameErrorCode.NOT_HOST, "Only the host can add AI bots");
+            }
+            if (room.game() != null && room.game().phase() != GamePhase.FINISHED) {
+                throw new GameException(GameErrorCode.ALREADY_STARTED, "Cannot add bots while a round is in progress");
+            }
+            if (room.players().size() >= room.maxPlayers()) {
+                throw new GameException(GameErrorCode.ROOM_FULL, "This room is full");
+            }
+            if (tier == BotTier.ALPHA_PLUS && !supportsAlphaPlusCapacity(room.maxPlayers())) {
+                throw new GameException(
+                        GameErrorCode.BOT_UNAVAILABLE,
+                        "Alpha-Plus AI weights are not available on this server"
+                );
+            }
+            String nickname = nextBotNickname(room, tier);
+            Player bot = room.addBot(nickname, tier, now);
+            room.touch(now);
+            deliveries = broadcastDeliveries(room, "PLAYER_JOINED", bot.id());
+        }
+        deliver(deliveries);
+    }
+
+    private void removeBot(ClientConnection connection, ClientMessage message) {
+        SessionBinding binding = requireBinding(connection);
+        GameRoom room = requireRoom(binding.roomCode());
+        if (message.playerId() == null || message.playerId().isBlank()) {
+            throw new GameException(GameErrorCode.INVALID_MESSAGE, "Bot playerId is required");
+        }
+        String targetId = message.playerId().trim();
+        Instant now = clock.instant();
+        List<Delivery> deliveries;
+        synchronized (room.lock()) {
+            Player actor = requirePlayer(room, binding.playerId());
+            if (!actor.host()) {
+                throw new GameException(GameErrorCode.NOT_HOST, "Only the host can remove AI bots");
+            }
+            if (room.game() != null && room.game().phase() != GamePhase.FINISHED) {
+                throw new GameException(GameErrorCode.ALREADY_STARTED, "Cannot remove bots while a round is in progress");
+            }
+            Player target = room.find(targetId)
+                    .orElseThrow(() -> new GameException(GameErrorCode.NOT_IN_ROOM, "Player is not in this room"));
+            if (!target.bot()) {
+                throw new GameException(GameErrorCode.INVALID_MESSAGE, "Only AI bots can be removed");
+            }
+            room.removePlayer(target);
+            room.touch(now);
+            deliveries = broadcastDeliveries(room, "PLAYER_LEFT", target.id());
+        }
+        deliver(deliveries);
+    }
+
     private void reconnect(ClientConnection connection, ClientMessage message) {
         if (bindings.containsKey(connection.id())) {
             throw new GameException(GameErrorCode.ALREADY_IN_ROOM, "You are already connected to a room");
@@ -281,10 +402,11 @@ public class RoomService {
         Instant now = clock.instant();
         ClientConnection staleConnection = null;
         List<Delivery> deliveries = new ArrayList<>();
+        long turnTokenToSchedule = -1L;
         synchronized (room.lock()) {
             String token = message.rejoinToken().trim();
             Player player = room.players().stream()
-                    .filter(p -> p.secret().equals(token))
+                    .filter(p -> !p.bot() && p.secret().equals(token))
                     .findFirst()
                     .orElseThrow(() -> new GameException(GameErrorCode.RECONNECT_FAILED, "Invalid reconnection token"));
             if (player.abandoned()) {
@@ -299,6 +421,9 @@ public class RoomService {
             player.setDisconnectedAt(null);
             room.touch(now);
             bindings.put(connection.id(), new SessionBinding(room.code(), player.id()));
+            if (room.game() != null && room.game().phase() == GamePhase.PLAYING) {
+                turnTokenToSchedule = room.nextTurnToken();
+            }
 
             for (Player member : room.players()) {
                 ClientConnection target = member.connection();
@@ -322,6 +447,9 @@ public class RoomService {
             staleConnection.close(4001, "Session resumed on another connection");
         }
         deliver(deliveries);
+        if (turnTokenToSchedule >= 0) {
+            scheduleBotTurnIfNeeded(room, turnTokenToSchedule);
+        }
     }
 
     private void leaveRoom(ClientConnection connection) {
@@ -336,6 +464,7 @@ public class RoomService {
         }
         Instant now = clock.instant();
         List<Delivery> deliveries = new ArrayList<>();
+        long turnTokenToSchedule = -1L;
         synchronized (room.lock()) {
             Player player = room.find(binding.playerId()).orElse(null);
             if (player == null) {
@@ -351,7 +480,8 @@ public class RoomService {
 
             if (room.game() == null || room.game().phase() == GamePhase.FINISHED) {
                 room.removePlayer(player);
-                if (room.players().isEmpty()) {
+                if (!hasAnyHuman(room)) {
+                    room.nextTurnToken();
                     roomManager.remove(room.code());
                 } else {
                     if (player.host()) {
@@ -365,19 +495,22 @@ public class RoomService {
                     room.transferHost();
                 }
                 gameEngine.abandon(room.game(), player.id());
-                if (room.game().phase() == GamePhase.FINISHED) {
+                long token = room.nextTurnToken();
+                if (!hasAnyActiveHuman(room)) {
+                    roomManager.remove(room.code());
+                } else if (room.game().phase() == GamePhase.FINISHED) {
                     applyScoringIfNeeded(room);
                     deliveries.addAll(broadcastDeliveries(room, "ROUND_FINISHED", player.id()));
                 } else {
                     deliveries.addAll(broadcastDeliveries(room, "PLAYER_LEFT", player.id()));
-                }
-                boolean anyActive = room.players().stream().anyMatch(p -> !p.abandoned());
-                if (!anyActive) {
-                    roomManager.remove(room.code());
+                    turnTokenToSchedule = token;
                 }
             }
         }
         deliver(deliveries);
+        if (turnTokenToSchedule >= 0) {
+            scheduleBotTurnIfNeeded(room, turnTokenToSchedule);
+        }
     }
 
     private void startGame(ClientConnection connection) {
@@ -385,6 +518,7 @@ public class RoomService {
         GameRoom room = requireRoom(binding.roomCode());
         Instant now = clock.instant();
         List<Delivery> deliveries;
+        long turnToken;
         synchronized (room.lock()) {
             Player actor = requirePlayer(room, binding.playerId());
             if (!actor.host()) {
@@ -413,18 +547,28 @@ public class RoomService {
             if (seated.size() < MIN_PLAYERS) {
                 throw new GameException(GameErrorCode.NOT_ENOUGH_PLAYERS, "Need at least 2 players to start");
             }
-            boolean someoneAway = seated.stream().anyMatch(p -> !p.connected());
+            boolean hasAlphaPlus = seated.stream().anyMatch(p -> p.bot() && p.botTier() == BotTier.ALPHA_PLUS);
+            if (hasAlphaPlus && !nnModels.containsKey(seated.size())) {
+                throw new GameException(
+                        GameErrorCode.BOT_UNAVAILABLE,
+                        "Alpha-Plus AI weights are not available for " + seated.size() + " players"
+                );
+            }
+            boolean someoneAway = seated.stream().anyMatch(p -> !p.bot() && !p.connected());
             if (someoneAway) {
                 throw new GameException(GameErrorCode.PLAYER_AWAY, "Wait for disconnected players to reconnect before starting");
             }
             List<String> playerIds = seated.stream().map(Player::id).toList();
+            room.roundTracker().reset(playerIds);
             GameState state = gameEngine.start(playerIds, random);
             room.setGame(state);
             room.setScoreApplied(false);
             room.touch(now);
+            turnToken = room.nextTurnToken();
             deliveries = broadcastDeliveries(room, "GAME_STARTED", actor.id());
         }
         deliver(deliveries);
+        scheduleBotTurnIfNeeded(room, turnToken);
     }
 
     private void playTile(ClientConnection connection, ClientMessage message) {
@@ -437,19 +581,25 @@ public class RoomService {
         GameRoom room = requireRoom(binding.roomCode());
         Instant now = clock.instant();
         List<Delivery> deliveries;
+        long turnTokenToSchedule = -1L;
         synchronized (room.lock()) {
             GameState game = requireActiveGame(room);
             Player actor = requirePlayer(room, binding.playerId());
             gameEngine.play(game, actor.id(), message.tileId(), end, direction, message.autoVertical());
             room.touch(now);
+            long token = room.nextTurnToken();
             if (game.phase() == GamePhase.FINISHED) {
                 applyScoringIfNeeded(room);
                 deliveries = broadcastDeliveries(room, "ROUND_FINISHED", actor.id());
             } else {
                 deliveries = broadcastDeliveries(room, "GAME_STATE_UPDATED", actor.id());
+                turnTokenToSchedule = token;
             }
         }
         deliver(deliveries);
+        if (turnTokenToSchedule >= 0) {
+            scheduleBotTurnIfNeeded(room, turnTokenToSchedule);
+        }
     }
 
     private void setChainDirection(ClientConnection connection, ClientMessage message) {
@@ -477,11 +627,13 @@ public class RoomService {
         GameRoom room = requireRoom(binding.roomCode());
         Instant now = clock.instant();
         List<Delivery> deliveries = new ArrayList<>();
+        long turnTokenToSchedule = -1L;
         synchronized (room.lock()) {
             GameState game = requireActiveGame(room);
             Player actor = requirePlayer(room, binding.playerId());
             DominoTile drawn = gameEngine.draw(game, actor.id());
             room.touch(now);
+            long token = room.nextTurnToken();
 
             TileView drawnView = new TileView(drawn.id(), drawn.a(), drawn.b());
             for (Player member : room.players()) {
@@ -498,9 +650,14 @@ public class RoomService {
             if (game.phase() == GamePhase.FINISHED) {
                 applyScoringIfNeeded(room);
                 deliveries.addAll(broadcastDeliveries(room, "ROUND_FINISHED", actor.id()));
+            } else {
+                turnTokenToSchedule = token;
             }
         }
         deliver(deliveries);
+        if (turnTokenToSchedule >= 0) {
+            scheduleBotTurnIfNeeded(room, turnTokenToSchedule);
+        }
     }
 
     private void passTurn(ClientConnection connection) {
@@ -508,19 +665,208 @@ public class RoomService {
         GameRoom room = requireRoom(binding.roomCode());
         Instant now = clock.instant();
         List<Delivery> deliveries;
+        long turnTokenToSchedule = -1L;
         synchronized (room.lock()) {
             GameState game = requireActiveGame(room);
             Player actor = requirePlayer(room, binding.playerId());
+            boolean wasOpen = game.chainOpen();
+            int prevLeft = game.leftEnd();
+            int prevRight = game.rightEnd();
             gameEngine.pass(game, actor.id());
+            if (wasOpen) {
+                room.roundTracker().recordPass(actor.id(), prevLeft, prevRight);
+            }
             room.touch(now);
+            long token = room.nextTurnToken();
             if (game.phase() == GamePhase.FINISHED) {
                 applyScoringIfNeeded(room);
                 deliveries = broadcastDeliveries(room, "ROUND_FINISHED", actor.id());
             } else {
                 deliveries = broadcastDeliveries(room, "TURN_CHANGED", actor.id());
+                turnTokenToSchedule = token;
             }
         }
         deliver(deliveries);
+        if (turnTokenToSchedule >= 0) {
+            scheduleBotTurnIfNeeded(room, turnTokenToSchedule);
+        }
+    }
+
+    private void scheduleBotTurnIfNeeded(GameRoom room, long expectedToken) {
+        boolean shouldSchedule;
+        synchronized (room.lock()) {
+            shouldSchedule = isBotTurnReady(room, expectedToken);
+        }
+        if (!shouldSchedule || botScheduler.isShutdown()) {
+            return;
+        }
+        long delayMs = Math.max(0L, properties.getBotTurnDelayMillis());
+        botScheduler.schedule(() -> executeBotTurn(room, expectedToken), delayMs, TimeUnit.MILLISECONDS);
+    }
+
+    private void executeBotTurn(GameRoom room, long expectedToken) {
+        List<Delivery> deliveries = new ArrayList<>();
+        long nextTokenToSchedule = -1L;
+        Instant now = clock.instant();
+        synchronized (room.lock()) {
+            if (!isBotTurnReady(room, expectedToken)) {
+                return;
+            }
+            GameState game = room.game();
+            Player botPlayer = room.find(game.currentPlayerId()).orElse(null);
+            if (botPlayer == null || !botPlayer.bot() || botPlayer.abandoned()) {
+                return;
+            }
+
+            List<LegalMove> moves = gameEngine.legalMoves(game, botPlayer.id());
+            if (!moves.isEmpty()) {
+                DominoBot bot = createBotInstance(room, botPlayer);
+                bot.makeTurn(game, botPlayer.id());
+                room.touch(now);
+                long nextToken = room.nextTurnToken();
+                if (game.phase() == GamePhase.FINISHED) {
+                    applyScoringIfNeeded(room);
+                    deliveries.addAll(broadcastDeliveries(room, "ROUND_FINISHED", botPlayer.id()));
+                } else {
+                    deliveries.addAll(broadcastDeliveries(room, "GAME_STATE_UPDATED", botPlayer.id()));
+                    nextTokenToSchedule = nextToken;
+                }
+            } else if (game.boneyardCount() > 0) {
+                gameEngine.draw(game, botPlayer.id());
+                room.touch(now);
+                long nextToken = room.nextTurnToken();
+                for (Player member : room.players()) {
+                    ClientConnection target = member.connection();
+                    if (target == null || !member.connected()) {
+                        continue;
+                    }
+                    deliveries.add(new Delivery(
+                            target,
+                            ServerEvent.tileDrawn(botPlayer.id(), null, projectView(room, member))
+                    ));
+                }
+                if (game.phase() == GamePhase.FINISHED) {
+                    applyScoringIfNeeded(room);
+                    deliveries.addAll(broadcastDeliveries(room, "ROUND_FINISHED", botPlayer.id()));
+                } else {
+                    nextTokenToSchedule = nextToken;
+                }
+            } else {
+                boolean wasOpen = game.chainOpen();
+                int prevLeft = game.leftEnd();
+                int prevRight = game.rightEnd();
+                gameEngine.pass(game, botPlayer.id());
+                if (wasOpen) {
+                    room.roundTracker().recordPass(botPlayer.id(), prevLeft, prevRight);
+                }
+                room.touch(now);
+                long nextToken = room.nextTurnToken();
+                if (game.phase() == GamePhase.FINISHED) {
+                    applyScoringIfNeeded(room);
+                    deliveries.addAll(broadcastDeliveries(room, "ROUND_FINISHED", botPlayer.id()));
+                } else {
+                    deliveries.addAll(broadcastDeliveries(room, "TURN_CHANGED", botPlayer.id()));
+                    nextTokenToSchedule = nextToken;
+                }
+            }
+        }
+        deliver(deliveries);
+        if (nextTokenToSchedule >= 0) {
+            scheduleBotTurnIfNeeded(room, nextTokenToSchedule);
+        }
+    }
+
+    private boolean isBotTurnReady(GameRoom room, long expectedToken) {
+        if (roomManager.find(room.code()).orElse(null) != room) {
+            return false;
+        }
+        if (room.turnToken() != expectedToken) {
+            return false;
+        }
+        GameState game = room.game();
+        if (game == null || game.phase() != GamePhase.PLAYING) {
+            return false;
+        }
+        boolean hasConnectedHuman = room.players().stream()
+                .anyMatch(p -> !p.bot() && p.connected() && !p.abandoned());
+        if (!hasConnectedHuman) {
+            return false;
+        }
+        Player current = room.find(game.currentPlayerId()).orElse(null);
+        return current != null && current.bot() && !current.abandoned();
+    }
+
+    private boolean supportsAlphaPlusCapacity(int maxPlayers) {
+        if (maxPlayers < 2 || maxPlayers > 4) {
+            return false;
+        }
+        for (int count = 2; count <= maxPlayers; count++) {
+            if (!nnModels.containsKey(count)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private DominoBot createBotInstance(GameRoom room, Player botPlayer) {
+        BotTier tier = botPlayer.botTier();
+        if (tier == null) {
+            throw new IllegalStateException("Bot player has no tier: " + botPlayer.id());
+        }
+        return switch (tier) {
+            case ALPHA_PLUS -> {
+                Map<String, Integer> scores = new LinkedHashMap<>();
+                for (Player member : room.players()) {
+                    scores.put(member.id(), member.matchPoints());
+                }
+                yield new MultiModeNnBot(
+                        gameEngine,
+                        nnModels,
+                        random,
+                        room.roundTracker(),
+                        scores
+                );
+            }
+            case BETA_PLUS -> new GreedyBoardBot(gameEngine);
+            case GAMMA -> new GreedyHandBot(gameEngine);
+            case DELTA -> new GreedyMaxBot(gameEngine);
+            case EPSILON -> new RandomBot(gameEngine, random);
+            case EPSILON_MINUS -> new GreedyMinBot(gameEngine);
+        };
+    }
+
+    private BotTier parseBotTier(String raw) {
+        if (raw == null || raw.isBlank()) {
+            throw new GameException(GameErrorCode.INVALID_MESSAGE, "Bot tier is required");
+        }
+        try {
+            return BotTier.valueOf(raw.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException ex) {
+            throw new GameException(GameErrorCode.INVALID_MESSAGE, "Unsupported bot tier: " + raw);
+        }
+    }
+
+    private String nextBotNickname(GameRoom room, BotTier tier) {
+        String base = tier.defaultNickname();
+        String candidate = base;
+        int suffix = 2;
+        while (isNicknameTaken(room, candidate)) {
+            candidate = base + " #" + suffix++;
+        }
+        return candidate;
+    }
+
+    private boolean isNicknameTaken(GameRoom room, String nickname) {
+        return room.players().stream()
+                .anyMatch(existing -> existing.nickname().equalsIgnoreCase(nickname));
+    }
+
+    private boolean hasAnyHuman(GameRoom room) {
+        return room.players().stream().anyMatch(p -> !p.bot());
+    }
+
+    private boolean hasAnyActiveHuman(GameRoom room) {
+        return room.players().stream().anyMatch(p -> !p.bot() && !p.abandoned());
     }
 
     private SessionBinding requireBinding(ClientConnection connection) {
@@ -572,7 +918,8 @@ public class RoomService {
             case "DOWN", "D" -> ChainDirection.DOWN;
             case "LEFT", "L" -> ChainDirection.LEFT;
             case "RIGHT", "R" -> ChainDirection.RIGHT;
-            default -> throw new GameException(GameErrorCode.INVALID_MESSAGE, "Direction must be UP, DOWN, LEFT, or RIGHT");
+            default ->
+                    throw new GameException(GameErrorCode.INVALID_MESSAGE, "Direction must be UP, DOWN, LEFT, or RIGHT");
         };
     }
 
@@ -647,7 +994,9 @@ public class RoomService {
                         p.connected(),
                         p.abandoned(),
                         game == null ? 0 : safeHandSize(game, p.id()),
-                        p.matchPoints()
+                        p.matchPoints(),
+                        p.bot(),
+                        p.botTier() == null ? null : p.botTier().name()
                 ))
                 .toList();
 
@@ -657,7 +1006,7 @@ public class RoomService {
             currentPlayerId = game.currentPlayerId();
             String currentId = currentPlayerId;
             turnPaused = room.find(currentId)
-                    .map(p -> !p.connected() && !p.abandoned())
+                    .map(p -> !p.bot() && !p.connected() && !p.abandoned())
                     .orElse(false);
         }
         boolean yourTurn = currentPlayerId != null && currentPlayerId.equals(viewer.id()) && !turnPaused;
@@ -802,7 +1151,7 @@ public class RoomService {
             if (count < MIN_PLAYERS) {
                 return "Waiting for players (" + count + "/" + room.maxPlayers() + ")...";
             }
-            if (room.players().stream().anyMatch(p -> !p.connected())) {
+            if (room.players().stream().anyMatch(p -> !p.bot() && !p.connected())) {
                 return "Waiting for disconnected player to return...";
             }
             return viewer.host() ? "Ready! Press Start Game when everyone is in." : "Waiting for host to start the game...";

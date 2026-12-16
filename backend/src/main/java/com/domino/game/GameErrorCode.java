@@ -18,6 +18,7 @@ public enum GameErrorCode {
     INVALID_NAME,
     INVALID_MESSAGE,
     INVALID_RULES,
+    BOT_UNAVAILABLE,
     RECONNECT_FAILED,
     RATE_LIMIT,
     SEAT_TAKEN,

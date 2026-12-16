@@ -13,6 +13,8 @@ public class DominoProperties {
     private int awayGraceSeconds = 300;
     private int roomTtlMinutes = 180;
     private int maxRooms = 1000;
+    private long botTurnDelayMillis = 600;
+    private String modelsDir;
     private final RateLimit rateLimit = new RateLimit();
     private final Rules rules = new Rules();
 
@@ -46,6 +48,22 @@ public class DominoProperties {
 
     public void setMaxRooms(int maxRooms) {
         this.maxRooms = maxRooms;
+    }
+
+    public long getBotTurnDelayMillis() {
+        return botTurnDelayMillis;
+    }
+
+    public void setBotTurnDelayMillis(long botTurnDelayMillis) {
+        this.botTurnDelayMillis = botTurnDelayMillis;
+    }
+
+    public String getModelsDir() {
+        return modelsDir;
+    }
+
+    public void setModelsDir(String modelsDir) {
+        this.modelsDir = modelsDir;
     }
 
     public RateLimit getRateLimit() {

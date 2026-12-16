@@ -1,5 +1,6 @@
 import {
     applyStaticTranslations,
+    formatBotTier,
     formatGameStatus,
     formatRoundSummary,
     getLang,
@@ -45,6 +46,9 @@ const els = {
     lobbySeatCount: document.getElementById('lobby-seat-count'),
     lobbyStatusText: document.getElementById('lobby-status-text'),
     lobbyPlayersList: document.getElementById('lobby-players-list'),
+    lobbyBotPanel: document.getElementById('lobby-bot-panel'),
+    botTierSelect: document.getElementById('bot-tier-select'),
+    addBotBtn: document.getElementById('add-bot-btn'),
     leaveLobbyBtn: document.getElementById('leave-lobby-btn'),
     startGameBtn: document.getElementById('start-game-btn'),
     lobbyGuestHint: document.getElementById('lobby-guest-hint'),
@@ -407,14 +411,49 @@ function renderLobby(game) {
             left.appendChild(hostBadge);
         }
 
+        if (player.bot) {
+            const aiBadge = document.createElement('span');
+            aiBadge.className = 'badge badge-ai';
+            aiBadge.textContent = t('badge.ai');
+            left.appendChild(aiBadge);
+
+            if (player.botTier) {
+                const tierBadge = document.createElement('span');
+                tierBadge.className = 'badge badge-tier';
+                tierBadge.textContent = formatBotTier(player.botTier);
+                left.appendChild(tierBadge);
+            }
+        }
+
+        const right = document.createElement('div');
+        right.className = 'lobby-player-actions';
+
         const status = document.createElement('span');
         status.className = `badge ${player.connected ? 'badge-ok' : 'badge-away'}`;
         status.textContent = player.connected ? t('badge.online') : t('badge.reconnecting');
+        right.appendChild(status);
+
+        if (game.youAreHost && player.bot) {
+            const removeBtn = document.createElement('button');
+            removeBtn.type = 'button';
+            removeBtn.className = 'btn btn-ghost btn-sm btn-remove-bot';
+            removeBtn.textContent = t('lobby.removeBot');
+            removeBtn.addEventListener('click', () => {
+                sendOrWarn({
+                    type: 'REMOVE_BOT',
+                    playerId: player.playerId,
+                });
+            });
+            right.appendChild(removeBtn);
+        }
 
         li.appendChild(left);
-        li.appendChild(status);
+        li.appendChild(right);
         els.lobbyPlayersList.appendChild(li);
     }
+
+    const canAddBot = Boolean(game.youAreHost && game.players.length < game.maxPlayers);
+    els.lobbyBotPanel.classList.toggle('hidden', !canAddBot);
 
     if (game.youAreHost) {
         els.startGameBtn.classList.remove('hidden');
@@ -445,7 +484,7 @@ function renderOpponents(game, opponents, goatSet) {
         lang,
         game.phase,
         game.currentPlayerId || '',
-        opponents.map((opp) => `${opp.playerId}:${opp.nickname}:${opp.handSize}:${opp.matchPoints}:${opp.connected}:${opp.abandoned}:${goatSet.has(opp.playerId)}`).join('|'),
+        opponents.map((opp) => `${opp.playerId}:${opp.nickname}:${opp.bot ? '1' : '0'}:${opp.botTier || ''}:${opp.handSize}:${opp.matchPoints}:${opp.connected}:${opp.abandoned}:${goatSet.has(opp.playerId)}`).join('|'),
     ].join('::');
 
     if (renderCache.opponentsKey === key) {
@@ -489,6 +528,29 @@ function renderOpponents(game, opponents, goatSet) {
         }
         top.appendChild(stateBadge);
 
+        card.appendChild(top);
+
+        if (opp.bot) {
+            const tierLabel = formatBotTier(opp.botTier);
+            const botTag = document.createElement('div');
+            botTag.className = 'opponent-bot-tag';
+            botTag.title = `${t('badge.ai')}: ${tierLabel}`;
+
+            const aiBadge = document.createElement('span');
+            aiBadge.className = 'badge badge-ai';
+            aiBadge.textContent = t('badge.ai');
+            botTag.appendChild(aiBadge);
+
+            if (tierLabel) {
+                const tierSpan = document.createElement('span');
+                tierSpan.className = 'opponent-bot-tier';
+                tierSpan.textContent = tierLabel;
+                botTag.appendChild(tierSpan);
+            }
+
+            card.appendChild(botTag);
+        }
+
         const stats = document.createElement('div');
         stats.className = 'opponent-stats';
 
@@ -524,7 +586,6 @@ function renderOpponents(game, opponents, goatSet) {
         stats.appendChild(counter);
         stats.appendChild(pts);
 
-        card.appendChild(top);
         card.appendChild(stats);
         els.opponentsRow.appendChild(card);
     }
@@ -1378,9 +1439,28 @@ function renderRoundSummary(game, goatSet) {
         const top = document.createElement('div');
         top.className = 'score-row-top';
 
+        const identity = document.createElement('div');
+        identity.className = 'score-row-identity';
+
         const name = document.createElement('strong');
         name.textContent = player.nickname + (player.playerId === game.yourPlayerId ? t('badge.youSuffix') : '');
-        top.appendChild(name);
+        identity.appendChild(name);
+
+        if (player.bot) {
+            const aiBadge = document.createElement('span');
+            aiBadge.className = 'badge badge-ai';
+            aiBadge.textContent = t('badge.ai');
+            identity.appendChild(aiBadge);
+
+            if (player.botTier) {
+                const tierBadge = document.createElement('span');
+                tierBadge.className = 'badge badge-tier';
+                tierBadge.textContent = formatBotTier(player.botTier);
+                identity.appendChild(tierBadge);
+            }
+        }
+
+        top.appendChild(identity);
 
         if (isGoat) {
             const b = document.createElement('span');
@@ -1533,6 +1613,15 @@ els.copyLinkBtn.addEventListener('click', async () => {
     } catch {
         showToast(invite);
     }
+});
+
+els.addBotBtn.addEventListener('click', () => {
+    const botTier = els.botTierSelect.value;
+    if (!botTier) return;
+    sendOrWarn({
+        type: 'ADD_BOT',
+        botTier,
+    });
 });
 
 els.startGameBtn.addEventListener('click', () => sendOrWarn({ type: 'START_GAME' }));
