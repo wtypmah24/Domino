@@ -10,11 +10,13 @@ RUN apt-get update \
        openjdk-21-jdk \
     && rm -rf /var/lib/apt/lists/*
 
-COPY backend/pom.xml backend/pom.xml
+COPY pom.xml pom.xml
+COPY domino-engine domino-engine
 COPY frontend frontend
+COPY backend/pom.xml backend/pom.xml
 COPY backend/src backend/src
 
-RUN mvn -f backend/pom.xml -DskipTests package
+RUN mvn -B -DskipTests package
 
 # Runtime stage
 FROM debian:trixie-slim

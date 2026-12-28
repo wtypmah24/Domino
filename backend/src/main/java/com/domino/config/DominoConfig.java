@@ -5,6 +5,7 @@ import com.domino.game.ScoringService;
 import com.domino.room.RoomCodeGenerator;
 import com.domino.room.RoomCodes;
 import com.domino.room.RoomManager;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -43,5 +44,10 @@ public class DominoConfig {
     @Bean
     public GameEngine gameEngine(DominoProperties properties, ScoringService scoringService) {
         return new GameEngine(properties.toRules(), scoringService);
+    }
+
+    @Bean
+    public ObjectMapper objectMapper() {
+        return GameEngine.createObjectMapper();
     }
 }
