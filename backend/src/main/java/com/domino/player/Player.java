@@ -10,6 +10,8 @@ public final class Player {
     private final String secret;
     private final String nickname;
     private final int seat;
+    private final boolean bot;
+    private final BotTier botTier;
     private boolean host;
     private boolean connected;
     private boolean abandoned;
@@ -18,11 +20,17 @@ public final class Player {
     private ClientConnection connection;
 
     public Player(String id, String secret, String nickname, int seat, boolean host) {
+        this(id, secret, nickname, seat, host, false, null);
+    }
+
+    public Player(String id, String secret, String nickname, int seat, boolean host, boolean bot, BotTier botTier) {
         this.id = id;
         this.secret = secret;
         this.nickname = nickname;
         this.seat = seat;
-        this.host = host;
+        this.bot = bot;
+        this.botTier = botTier;
+        this.host = !bot && host;
         this.connected = true;
     }
 
@@ -42,12 +50,20 @@ public final class Player {
         return seat;
     }
 
+    public boolean bot() {
+        return bot;
+    }
+
+    public BotTier botTier() {
+        return botTier;
+    }
+
     public boolean host() {
         return host;
     }
 
     public void setHost(boolean host) {
-        this.host = host;
+        this.host = !bot && host;
     }
 
     public boolean connected() {
@@ -55,7 +71,7 @@ public final class Player {
     }
 
     public void setConnected(boolean connected) {
-        this.connected = connected;
+        this.connected = bot || connected;
     }
 
     public boolean abandoned() {
@@ -91,6 +107,6 @@ public final class Player {
     }
 
     public void setConnection(ClientConnection connection) {
-        this.connection = connection;
+        this.connection = bot ? null : connection;
     }
 }

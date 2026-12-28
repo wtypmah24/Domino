@@ -156,9 +156,28 @@ class WebSocketIntegrationTest {
                 assertEquals("PLAYING", bobRestored.state().phase());
                 ServerEvent aliceReconnected = alice.await("PLAYER_RECONNECTED");
 
-                // Play the round to completion over WebSocket
+                // Play the opening tile, then change direction over WebSocket and verify both players & reconnect see it
                 var aliceState = aliceReconnected.state();
                 var bobState = bobRestored.state();
+                if (aliceState.chain().isEmpty()) {
+                    TestClient opener = aliceState.yourTurn() ? alice : bobRejoined;
+                    var openerState = aliceState.yourTurn() ? aliceState : bobState;
+                    MoveView openMove = openerState.actions().moves().get(0);
+                    opener.send(msg("PLAY_TILE", null, null, null, null, openMove.tileId(), openMove.end()));
+                    aliceState = alice.next().state();
+                    bobState = bobRejoined.next().state();
+                    assertEquals("ANCHOR", aliceState.chain().get(0).direction());
+
+                    alice.send(new ClientMessage("SET_CHAIN_DIRECTION", null, null, null, null, null, "RIGHT", "DOWN", null));
+                    ServerEvent aDir = alice.await("GAME_STATE_UPDATED");
+                    ServerEvent bDir = bobRejoined.await("GAME_STATE_UPDATED");
+                    assertEquals("DOWN", aDir.state().rightDirection());
+                    assertEquals("DOWN", bDir.state().rightDirection());
+                    aliceState = aDir.state();
+                    bobState = bDir.state();
+                }
+
+                // Play the round to completion over WebSocket
                 int guard = 0;
                 while (!"FINISHED".equals(aliceState.phase()) && guard++ < 100) {
                     TestClient active = aliceState.yourTurn() ? alice : bobRejoined;

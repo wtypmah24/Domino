@@ -8,4 +8,7 @@ services:
     environment:
       PORT: 8080
       DOMINO_ALLOWED_ORIGINS: "*"
+      DOMINO_MODELS_DIR: /app/models
+    volumes:
+      - ./models:/app/models:ro
     restart: unless-stopped

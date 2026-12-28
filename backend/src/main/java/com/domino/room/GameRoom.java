@@ -1,8 +1,10 @@
 package com.domino.room;
 
+import com.ai.rl.encoding.RoundTracker;
 import com.domino.game.GameException;
 import com.domino.game.GameErrorCode;
 import com.domino.game.GameState;
+import com.domino.player.BotTier;
 import com.domino.player.Player;
 
 import java.time.Instant;
@@ -18,11 +20,13 @@ public final class GameRoom {
     private final int maxPlayers;
     private final Object lock = new Object();
     private final List<Player> players = new ArrayList<>();
+    private final RoundTracker roundTracker = new RoundTracker();
     private Instant lastActivity;
     private GameState game;
     private boolean scoreApplied;
     private boolean matchOver;
     private List<String> goatIds = List.of();
+    private long turnToken;
 
     public GameRoom(String code, int maxPlayers, Instant createdAt) {
         this.code = code;
@@ -44,6 +48,10 @@ public final class GameRoom {
 
     public List<Player> players() {
         return List.copyOf(players);
+    }
+
+    public RoundTracker roundTracker() {
+        return roundTracker;
     }
 
     public Instant lastActivity() {
@@ -86,11 +94,27 @@ public final class GameRoom {
         this.goatIds = List.copyOf(goatIds);
     }
 
+    public long turnToken() {
+        return turnToken;
+    }
+
+    public long nextTurnToken() {
+        return ++turnToken;
+    }
+
     public Optional<Player> find(String playerId) {
         return players.stream().filter(player -> player.id().equals(playerId)).findFirst();
     }
 
     public Player addPlayer(String nickname, boolean host, Instant now) {
+        return addSeat(nickname, host, false, null, now);
+    }
+
+    public Player addBot(String nickname, BotTier botTier, Instant now) {
+        return addSeat(nickname, false, true, botTier, now);
+    }
+
+    private Player addSeat(String nickname, boolean host, boolean bot, BotTier botTier, Instant now) {
         if (players.size() >= maxPlayers) {
             throw new GameException(GameErrorCode.ROOM_FULL, "This room is full");
         }
@@ -104,7 +128,15 @@ public final class GameRoom {
         while (seat < maxPlayers && used[seat]) {
             seat++;
         }
-        Player player = new Player(UUID.randomUUID().toString(), UUID.randomUUID().toString(), nickname, seat, host);
+        Player player = new Player(
+                UUID.randomUUID().toString(),
+                UUID.randomUUID().toString(),
+                nickname,
+                seat,
+                host,
+                bot,
+                botTier
+        );
         players.add(player);
         this.lastActivity = now;
         return player;
@@ -119,7 +151,7 @@ public final class GameRoom {
             player.setHost(false);
         }
         players.stream()
-                .filter(player -> !player.abandoned())
+                .filter(player -> !player.bot() && !player.abandoned())
                 .min(Comparator.comparingInt(Player::seat))
                 .ifPresent(player -> player.setHost(true));
     }
